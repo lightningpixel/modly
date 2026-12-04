@@ -26,7 +26,7 @@ export function AboutSection(): JSX.Element {
 
         <Card>
           <Row label="Discord" description="Community support.">
-            <LinkButton label="Join" href="https://discord.gg/FjzjRgweVk" />
+            <LinkButton label="Join" href="https://discord.gg/BvjDCvS3yr" />
           </Row>
           <Row label="Open-source licenses" description="Third-party licenses used in this app.">
             <LinkButton label="View" href="https://github.com/lightningpixel/modly/blob/main/LICENSE" />
