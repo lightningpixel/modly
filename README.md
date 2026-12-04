@@ -349,10 +349,8 @@ Join the [Discord server](https://discord.gg/BvjDCvS3yr) to stay up to date with
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+Modly is released under the [MIT License](LICENSE).
 
-**If you fork this project and build your own app from it, you must credit the original project and its creator:**
+If you fork Modly to build your own app, we'd appreciate a visible credit in your app's UI or documentation:
 
 > Based on [Modly](https://github.com/lightningpixel/modly) by [Lightning Pixel](https://github.com/lightningpixel)
-
-This is a requirement of the MIT license attribution clause. Please keep this credit visible in your app's UI or documentation.

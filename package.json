@@ -4,6 +4,7 @@
   "description": "Local AI-powered 3D mesh generation from images",
   "main": "./out/main/index.js",
   "author": "Modly",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "node scripts/build-builtins.mjs && electron-vite dev",
