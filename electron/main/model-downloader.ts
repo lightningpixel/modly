@@ -4,6 +4,7 @@
  */
 import { existsSync, readdirSync, statSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { resolvePathWithinRoot } from './extension-path-guard'
 import { getHfToken } from './hf-token'
 import { apiBaseUrl } from './python-bridge'
 import type { ModelSource } from './model-sources'
@@ -30,10 +31,20 @@ const pythonApiUrl = (): string => process.env['PYTHON_API_URL'] ?? apiBaseUrl()
  * Check if a model is already downloaded (directory exists and is non-empty).
  */
 export function isModelDownloaded(modelsDir: string, modelId: string, downloadCheck?: string): boolean {
-  const modelDir = join(modelsDir, modelId)
+  // Confined to modelsDir, or this becomes an existence probe for any path.
+  let modelDir: string
+  try {
+    modelDir = resolvePathWithinRoot(modelsDir, modelId)
+  } catch {
+    return false
+  }
   if (!existsSync(modelDir)) return false
   if (downloadCheck && downloadCheck.trim()) {
-    return existsSync(join(modelDir, downloadCheck))
+    try {
+      return existsSync(resolvePathWithinRoot(modelDir, downloadCheck))
+    } catch {
+      return false
+    }
   }
   try {
     return readdirSync(modelDir).length > 0

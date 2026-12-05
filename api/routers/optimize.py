@@ -449,6 +449,7 @@ async def import_mesh_by_path(body: ImportByPathRequest):
     # Gaussian Splat: serve a .splat as-is, convert a GS .ply to .splat.
     # The viewer detects splats by the .splat/.ply extension in the served URL.
     if ext == "splat":
+        imported_sources.register(file_path, file_path)
         return {"url": f"/optimize/serve-file?path={quote(str(file_path))}"}
 
     if ext == "ply" and _is_gaussian_ply(file_path):
@@ -458,6 +459,7 @@ async def import_mesh_by_path(body: ImportByPathRequest):
             _convert_gaussian_ply_to_splat(file_path, output_path)
         except Exception as err:  # noqa: BLE001 — surface a clean error, never 500-crash
             raise HTTPException(400, f"Unrecognised Gaussian .ply: {err}")
+        imported_sources.register(output_path, file_path)
         return {"url": f"/optimize/serve-file?path={quote(output_path)}"}
 
     if ext == "glb":
@@ -502,8 +504,11 @@ _SERVE_MEDIA_TYPES = {
 
 @router.get("/serve-file")
 def serve_file(path: str):
-    file_path = Path(path)
-    if not file_path.is_file():
+    # Only a file the user imported this session, or one in the workspace: the
+    # suffix check below limits the format, not the location.
+    file_path = Path(path).resolve()
+    allowed = imported_sources.is_registered(file_path) or registry.is_within_workspace(file_path)
+    if not allowed or not file_path.is_file():
         raise HTTPException(404, "File not found")
     media_type = _SERVE_MEDIA_TYPES.get(file_path.suffix.lower())
     if media_type is None:
