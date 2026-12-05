@@ -45,7 +45,7 @@ logging.getLogger("uvicorn.access").addFilter(_StatusFilter())
 
 app = FastAPI(
     title="Modly API",
-    version="0.5.0",
+    version="0.5.1",
     lifespan=lifespan,
 )
 
