@@ -67,6 +67,25 @@ test('buildExtensionBackupPath stays within root and rejects unsafe ids', async 
   assert.throws(() => buildExtensionBackupPath(root, '../escape', '123'), /path separators/i)
 })
 
+test('assertSafeExtensionEntry accepts relative entries inside the extension', async () => {
+  const { assertSafeExtensionEntry } = await loadGuard()
+  assert.equal(assertSafeExtensionEntry('processor.js'), 'processor.js')
+  assert.equal(assertSafeExtensionEntry('dist/processor.js'), 'dist/processor.js')
+  assert.equal(assertSafeExtensionEntry('src\\main.py'), 'src\\main.py')
+})
+
+test('assertSafeExtensionEntry rejects entries that leave the extension folder', async () => {
+  const { assertSafeExtensionEntry } = await loadGuard()
+  assert.throws(() => assertSafeExtensionEntry('../other/processor.js'), /inside the extension folder/i)
+  assert.throws(() => assertSafeExtensionEntry('dist\\..\\..\\evil.js'), /inside the extension folder/i)
+  assert.throws(() => assertSafeExtensionEntry('/etc/evil.js'), /relative path/i)
+  assert.throws(() => assertSafeExtensionEntry('C:\\Users\\me\\evil.js'), /relative path/i)
+  assert.throws(() => assertSafeExtensionEntry('C:evil.js'), /relative path/i)
+  assert.throws(() => assertSafeExtensionEntry('\\\\server\\share\\evil.js'), /relative path/i)
+  assert.throws(() => assertSafeExtensionEntry(''), /non-empty/i)
+  assert.throws(() => assertSafeExtensionEntry(42), /non-empty/i)
+})
+
 test('buildExtensionStagingPath stays within root and rejects unsafe ids', async () => {
   const { buildExtensionStagingPath } = await loadGuard()
   const root = path.join('/tmp', 'extensions-root')

@@ -53,6 +53,22 @@ test('validateInstallManifest still rejects missing process entry files', () => 
   )
 })
 
+test('validateInstallManifest rejects a process entry outside the extension folder', () => {
+  // GHSA-qxfr-hj5v-p352 finding 5: the entry is required/spawned from extDir.
+  const mod = loadModule()
+  const files = { hasEntryFile: () => true, hasGeneratorFile: () => false }
+  for (const entry of ['../other/processor.js', 'dist\\..\\..\\evil.js', '/etc/evil.js', 'C:\\evil.js']) {
+    assert.throws(
+      () => mod.validateInstallManifest({ id: 'proc', type: 'process', entry }, files, 'repository'),
+      /entry/i,
+      `accepted ${entry}`,
+    )
+  }
+  assert.doesNotThrow(() => mod.validateInstallManifest(
+    { id: 'proc', type: 'process', entry: 'dist/processor.js' }, files, 'repository',
+  ))
+})
+
 test('validateInstallManifest accepts multi-source nodes and preserves legacy shapes', () => {
   const mod = loadModule()
   assert.doesNotThrow(() => mod.validateInstallManifest({

@@ -39,10 +39,14 @@ async def setup_extension(ext_id: str):
     Called automatically after installing an extension from GitHub.
     Runs setup.py with Modly's embedded Python and the detected GPU SM.
     """
-    from services.generator_registry import EXTENSIONS_DIR
+    from services.generator_registry import EXTENSIONS_DIR, is_safe_extension_id
 
     if EXTENSIONS_DIR is None or not EXTENSIONS_DIR.exists():
         raise HTTPException(400, "EXTENSIONS_DIR not configured")
+    # This route runs <ext_dir>/setup.py: ext_id must name an installed
+    # extension, never `..`, an absolute path or a backslash traversal.
+    if not is_safe_extension_id(ext_id):
+        raise HTTPException(400, "Invalid extension id")
 
     ext_dir  = EXTENSIONS_DIR / ext_id
     setup_py = ext_dir / "setup.py"
