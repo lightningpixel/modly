@@ -8,6 +8,7 @@ import {
   type ModelWeightNode,
   type WeightVariantNode,
 } from './model-sources'
+import { assertSafeExtensionEntry } from './extension-path-guard'
 
 export interface InstallManifest {
   id?: string
@@ -136,7 +137,9 @@ export function validateInstallManifest(
   if (!manifest.id) throw new Error('manifest.json: required field "id" missing')
 
   const isProcess = manifest.type === 'process'
-  const entryFile = manifest.entry ?? 'processor.js'
+  const entryFile = isProcess
+    ? assertSafeExtensionEntry(manifest.entry ?? 'processor.js')
+    : manifest.entry ?? 'processor.js'
   const nodes = Array.isArray(manifest.nodes) ? manifest.nodes.filter((node) => node?.id) : []
   if (manifest.model_sources !== undefined) {
     throw new Error('manifest.json: model_sources must be declared on a model node')

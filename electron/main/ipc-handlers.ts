@@ -57,12 +57,15 @@ import {
   EXT_INCOMPLETE_MARKER,
   EXT_REGISTRATION_PENDING_MARKER,
   EXT_VALIDATED_MARKER,
+  assertSafeExtensionEntry,
   assertSafeExtensionId,
   buildExtensionBackupPath,
   buildExtensionStagingPath,
   isInternalExtensionDirName,
   resolveExtensionPathWithinRoot,
+  resolvePathWithinRoot,
 } from './extension-path-guard'
+import { resolveWorkflowFile } from './workflow-path'
 import { detectGpuInfo, describeGpuInfo, torchFlavorFor, type GpuInfo } from './gpu-detect'
 import { sampleGpuMemory } from './gpu-memory'
 import { SETUP_LAUNCHER_SOURCE } from './setup-launcher'
@@ -493,8 +496,15 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   })
 
   ipcMain.handle('model:showInFolder', (_, modelId: string) => {
-    const modelDir = join(getSettings(app.getPath('userData')).modelsDir, modelId)
-    if (existsSync(modelDir)) {
+    // shell.openPath opens a folder but RUNS a file: only ever hand it a
+    // directory inside modelsDir (GHSA-qxfr-hj5v-p352 finding 8).
+    let modelDir: string
+    try {
+      modelDir = resolvePathWithinRoot(getSettings(app.getPath('userData')).modelsDir, modelId)
+    } catch {
+      return
+    }
+    if (existsSync(modelDir) && statSync(modelDir).isDirectory()) {
       shell.openPath(modelDir)
     }
   })
@@ -2216,7 +2226,8 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       const manifest    = JSON.parse(manifestRaw) as ParsedManifest
       if (manifest.type !== 'process') return { success: false, error: `Extension "${extensionId}" is not a process extension` }
 
-      const entry           = manifest.entry ?? 'processor.js'
+      // Re-checked at run time: manifest.json can change on disk after install.
+      const entry           = assertSafeExtensionEntry(manifest.entry ?? 'processor.js')
       const isPythonEntry   = entry.endsWith('.py')
       const userData        = app.getPath('userData')
 
@@ -2299,7 +2310,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
 
   ipcMain.handle('workflows:save', async (_, workflow: { id: string; [key: string]: unknown }) => {
     try {
-      const path = join(workflowsDir(), `${workflow.id}.json`)
+      const path = resolveWorkflowFile(workflowsDir(), workflow?.id)
       await writeFile(path, JSON.stringify(workflow, null, 2), 'utf-8')
       return { success: true }
     } catch (err) {
@@ -2309,7 +2320,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
 
   ipcMain.handle('workflows:delete', async (_, id: string) => {
     try {
-      await rmAsync(join(workflowsDir(), `${id}.json`), { force: true })
+      await rmAsync(resolveWorkflowFile(workflowsDir(), id), { force: true })
       return { success: true }
     } catch (err) {
       return { success: false, error: String(err) }
@@ -2328,7 +2339,8 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       const raw = await readFile(result.filePaths[0], 'utf-8')
       const workflow = JSON.parse(raw)
       if (!workflow.id || !workflow.nodes) return { success: false, error: 'Invalid workflow file' }
-      await writeFile(join(workflowsDir(), `${workflow.id}.json`), JSON.stringify(workflow, null, 2), 'utf-8')
+      // The id comes from the file being imported: it must not pick the path.
+      await writeFile(resolveWorkflowFile(workflowsDir(), workflow.id), JSON.stringify(workflow, null, 2), 'utf-8')
       return { success: true, workflow }
     } catch (err) {
       return { success: false, error: String(err) }

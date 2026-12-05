@@ -69,6 +69,16 @@ _REGISTRATION_PENDING_NAME = re.compile(
 )
 _REGISTRATION_CAPABILITY_LOCK = threading.Lock()
 
+def is_safe_extension_id(value: object) -> bool:
+    """True for an id that names one folder directly inside EXTENSIONS_DIR.
+
+    Same rule as assertSafeExtensionId in electron/main/extension-path-guard.ts:
+    no separators, no drive letter, no leading dot (`..` and the reserved
+    install-machinery folders such as `.modly-staging-*`).
+    """
+    return isinstance(value, str) and _EXTENSION_ID.fullmatch(value) is not None
+
+
 print(f"[Registry] MODELS_DIR     = {MODELS_DIR}")
 print(f"[Registry] WORKSPACE_DIR  = {WORKSPACE_DIR}")
 print(f"[Registry] EXTENSIONS_DIR = {EXTENSIONS_DIR or '(not set)'}")

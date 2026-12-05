@@ -68,7 +68,9 @@ app.include_router(image.router,           prefix="/image")
 @app.get("/workspace/{full_path:path}")
 async def serve_workspace_file(full_path: str):
     import services.generator_registry as reg
-    file_path = reg.WORKSPACE_DIR / full_path
-    if not file_path.exists() or not file_path.is_file():
+    # Resolve, then check ancestry: an absolute full_path makes pathlib drop
+    # WORKSPACE_DIR, and `..` segments (uvicorn decodes %2F) walk out of it.
+    file_path = (reg.WORKSPACE_DIR.resolve() / full_path).resolve()
+    if not reg.is_within_workspace(file_path) or not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(str(file_path))

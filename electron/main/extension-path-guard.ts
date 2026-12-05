@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
+import { isAbsolute, relative, resolve as resolvePath, win32 } from 'node:path'
 
 const EXTENSION_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/
 
@@ -47,6 +47,24 @@ export function resolvePathWithinRoot(rootDir: string, unsafeLeaf: string): stri
 
 export function resolveExtensionPathWithinRoot(rootDir: string, extensionId: unknown): string {
   return resolvePathWithinRoot(rootDir, assertSafeExtensionId(extensionId))
+}
+
+// A manifest's `entry` is compiled (esbuild), required in a worker or spawned
+// with Python, always joined onto the extension folder. The manifest is written
+// by the extension author (or rewritten later on disk), so the entry must stay a
+// relative path inside that folder. Checked on both platforms' rules: a
+// manifest made on one OS is installed on the other.
+export function assertSafeExtensionEntry(entry: unknown): string {
+  if (typeof entry !== 'string' || entry.trim() === '') {
+    throw new Error('Extension entry must be a non-empty string')
+  }
+  if (isAbsolute(entry) || win32.isAbsolute(entry) || entry.includes(':')) {
+    throw new Error(`Extension entry "${entry}" must be a relative path`)
+  }
+  if (entry.split(/[\\/]/).includes('..')) {
+    throw new Error(`Extension entry "${entry}" must stay inside the extension folder`)
+  }
+  return entry
 }
 
 // ─── Internal (non-extension) dir names inside extensionsDir ─────────────────

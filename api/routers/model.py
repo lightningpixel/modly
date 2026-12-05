@@ -16,6 +16,7 @@ from services.extension_process import ExtensionProcess
 from services.model_sources import (
     normalize_model_sources,
     resolve_download_path,
+    resolve_model_root,
     resolve_source_destination_at_root,
     resolve_weight_storage_root,
     validate_source_file_plan,
@@ -326,7 +327,12 @@ async def hf_download(
     token = x_hf_token
     import json as _json
     import os
-    dest_dir  = str(registry_module.MODELS_DIR / model_id)
+    # Same validation as /hf-download-sources: model_id names one extension node,
+    # never `..` or an absolute path (pathlib would drop MODELS_DIR).
+    try:
+        dest_dir = str(resolve_model_root(registry_module.MODELS_DIR, model_id))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
     # Prefer skip_prefixes passed directly from the client (authoritative, no registry dep)
     if skip_prefixes:
         try:
