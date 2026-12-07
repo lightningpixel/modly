@@ -1,0 +1,34 @@
+MODLY - PRIVACY NOTICE
+
+Modly runs on your computer. Your images, prompts and 3D models stay on
+your computer: Modly never uploads them to its own servers, and it
+contains no analytics and no telemetry.
+
+WHAT MODLY DOES ON ITS OWN
+
+Modly connects to the Internet without being asked for one thing only:
+
+  - Update check (Windows and Linux): at startup and every 2 hours,
+    Modly asks GitHub (github.com) whether a newer version exists.
+    You can turn it off in Settings > Application > Network.
+
+WHAT HAPPENS ONLY WHEN YOU ASK
+
+  - First-run setup downloads Python packages from PyPI (pypi.org) and
+    PyTorch (download.pytorch.org, or repo.amd.com for AMD graphics
+    cards).
+  - Downloading or using a model contacts Hugging Face (huggingface.co),
+    or the address given by the extension that provides the model.
+  - Installing an extension downloads it from GitHub, or from the
+    source you choose.
+  - The AI assistant downloads its engine (llama.cpp) from GitHub and
+    its models from Hugging Face when you set it up. It contacts a cloud
+    provider (OpenAI, Anthropic, Mistral, Groq, OpenRouter...) only if
+    you configure one with your own API key.
+  - An extension that uses an online service sends that service the
+    data you give it, under the service's own terms.
+
+Like any Internet connection, these services see your IP address and
+handle it under their own privacy policies.
+
+Full privacy policy: https://modly3d.app/privacy

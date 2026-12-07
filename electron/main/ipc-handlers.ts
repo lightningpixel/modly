@@ -100,7 +100,7 @@ import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-se
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
-import { updatesSupported } from './updater'
+import { setAutoUpdateCheck, updatesSupported } from './updater'
 import { ModelWeightOperations } from './model-weight-operations'
 import { readLocalFileBase64 } from './bounded-file-reader'
 import { encryptSecret, decryptSecret } from './secure-store'
@@ -966,17 +966,25 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     return { ...getSettings(app.getPath('userData')), hfToken: getHfToken() }
   })
 
-  ipcMain.handle('settings:set', async (_event, patch: { modelsDir?: string; workspaceDir?: string; extensionsDir?: string; hfToken?: string }) => {
+  ipcMain.handle('settings:set', async (_event, patch: {
+    modelsDir?: string; workspaceDir?: string; extensionsDir?: string; hfToken?: string
+    autoUpdateCheck?: boolean
+  }) => {
     if (patch.modelsDir !== undefined && weightOperations.busy) {
       throw new Error('Cannot change model storage while model weights are busy')
     }
-    const { hfToken, ...dirs } = patch
+    const { hfToken, autoUpdateCheck, ...dirs } = patch
     // Refuse a drive root or system folder, and mark a new/empty folder as
     // Modly's so it may later move or delete what it puts there.
     for (const dir of Object.values(dirs)) {
       if (typeof dir === 'string') await claimStorageDirectory(dir, app.getPath('userData'), { appDir: app.getAppPath() })
     }
     setSettings(app.getPath('userData'), dirs)
+    // The only network access Modly makes on its own (Settings → Application → Network).
+    if (typeof autoUpdateCheck === 'boolean') {
+      setSettings(app.getPath('userData'), { autoUpdateCheck })
+      setAutoUpdateCheck(autoUpdateCheck)
+    }
     // Keep main-process env in sync so child processes spawned after token change inherit it
     if (hfToken !== undefined) {
       setHfToken(app.getPath('userData'), hfToken)
@@ -1212,38 +1220,6 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     }
   })
 
-  // Remote registry — list of trusted GitHub repo URLs
-  const REGISTRY_URL = 'https://raw.githubusercontent.com/lightningpixel/modly-official-extension/main/registry.json'
-  const REGISTRY_TTL = 5 * 60 * 1000 // 5 minutes
-
-  let registryCache: { repos: Set<string>; fetchedAt: number } | null = null
-
-  async function fetchTrustedRepos(): Promise<Set<string>> {
-    const now = Date.now()
-    if (registryCache && now - registryCache.fetchedAt < REGISTRY_TTL) {
-      return registryCache.repos
-    }
-    try {
-      const { net } = require('electron')
-      const res = await net.fetch(REGISTRY_URL)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json() as { trusted_repos?: string[] }
-      const repos = new Set(
-        (data.trusted_repos ?? []).map((r: string) => r.toLowerCase().replace(/\/$/, ''))
-      )
-      registryCache = { repos, fetchedAt: now }
-      return repos
-    } catch {
-      // Offline or fetch failed — keep previous cache, or empty
-      return registryCache?.repos ?? new Set()
-    }
-  }
-
-  function isTrustedSource(source: string | undefined, trustedRepos: Set<string>): boolean {
-    if (!source) return false
-    return trustedRepos.has(source.toLowerCase().replace(/\/$/, ''))
-  }
-
   type ParsedManifest = {
     id?: string; name?: string; displayName?: string; version?: string
     description?: string; author?: string | { name?: string }
@@ -1275,14 +1251,15 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     }[]
   }
 
-  function parseExtensionManifest(parsed: ParsedManifest, fallbackId: string, trustedRepos: Set<string>, builtin = false) {
+  function parseExtensionManifest(parsed: ParsedManifest, fallbackId: string, builtin = false) {
     const common = {
       id:          parsed.id          ?? fallbackId,
       name:        parsed.displayName ?? parsed.name ?? fallbackId,
       version:     parsed.version,
       description: parsed.description,
       author:      typeof parsed.author === 'string' ? parsed.author : parsed.author?.name,
-      trusted:     builtin || isTrustedSource(parsed.source, trustedRepos),
+      // "Official" badge: the extensions shipped with the app.
+      trusted:     builtin,
       source:      parsed.source,
       builtin,
     }
@@ -1492,8 +1469,6 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     const extensionsDir = getSettings(userData).extensionsDir
     const builtinDir    = getBuiltinExtensionsDir()
 
-    const trustedRepos = await fetchTrustedRepos()
-
     async function readExtensionsFromDir(dir: string, isBuiltin: boolean) {
       if (!existsSync(dir)) return []
       try {
@@ -1555,7 +1530,6 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
                 const extension = parseExtensionManifest(
                   parsed,
                   entry.name,
-                  trustedRepos,
                   isBuiltin,
                 )
                 return markExtensionInstallationInterrupted(extension, installInterrupted)
@@ -1915,8 +1889,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
 
       emit({ step: 'done', extensionId })
 
-      const trustedRepos = await fetchTrustedRepos()
-      const ext = parseExtensionManifest(manifest, extensionId, trustedRepos)
+      const ext = parseExtensionManifest(manifest, extensionId)
       return { success: true, extensionId, extension: ext }
 
     } catch (err) {
@@ -2104,10 +2077,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         backupDir = buildExtensionBackupPath(extensionsDir, extensionId, installSuffix)
       }
 
-      const trustedRepos = await fetchTrustedRepos()
       // Build manifest with localPath marker so the UI can identify local extensions
       const annotatedManifest = { ...manifest, source: `local://${localPath}` }
-      const ext = parseExtensionManifest(annotatedManifest, extensionId, trustedRepos)
+      const ext = parseExtensionManifest(annotatedManifest, extensionId)
 
       try {
         await runExtensionRegistrationValidationTransaction(

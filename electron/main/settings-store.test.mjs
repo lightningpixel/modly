@@ -77,3 +77,16 @@ test('a fresh install gets its agent folder without settings.json being written'
   assert.equal(existsSync(join(userData, 'agent')), true)
   assert.equal(existsSync(join(userData, 'settings.json')), false)
 })
+
+test('the automatic update check is on until the user turns it off, and the choice persists', () => {
+  const userData = mkdtempSync(join(tmpdir(), 'modly-settings-'))
+  // Not saved yet: callers treat anything but false as on.
+  assert.equal(getSettings(userData).autoUpdateCheck, undefined)
+
+  setSettings(userData, { autoUpdateCheck: false })
+  assert.equal(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf-8')).autoUpdateCheck, false)
+
+  // Changing a folder afterwards keeps the choice.
+  setSettings(userData, { workflowsDir: join(userData, 'wf') })
+  assert.equal(getSettings(userData).autoUpdateCheck, false)
+})

@@ -1,6 +1,6 @@
 {
   "name": "modly",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Local AI-powered 3D mesh generation from images",
   "main": "./out/main/index.js",
   "author": "Modly",
@@ -97,7 +97,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "license": "resources/installer/privacy-notice.txt"
     },
     "win": {
       "target": "nsis",
