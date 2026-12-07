@@ -210,11 +210,16 @@ declare global {
         selectImage:     () => Promise<string | null>
         selectMeshFile:  () => Promise<string | null>
         saveModel:       (defaultName: string) => Promise<string | null>
-        readFileBase64:  (filePath: string) => Promise<string>
+        /**
+         * Reads a file the user picked, dropped or allowed, or one in the
+         * workspace. Otherwise Modly asks the user first, unless `ask` is false
+         * (previews the user didn't request): then it just fails.
+         */
+        readFileBase64:  (filePath: string, options?: { ask?: boolean }) => Promise<string>
         selectDirectory: (defaultPath?: string) => Promise<string | null>
         savePath:        (args: { filters: { name: string; extensions: string[] }[]; defaultPath?: string }) => Promise<string | null>
-        listDir:         (dirPath: string) => Promise<string[]>
-        listFiles:       (dirPath: string, extensions?: string[]) => Promise<string[]>
+        /** Same rules as readFileBase64, for folders. */
+        listFiles:       (dirPath: string, extensions?: string[], options?: { ask?: boolean }) => Promise<string[]>
         selectTextFile:  () => Promise<string | null>
         moveDirectory:   (args: { src: string; dest: string }) => Promise<{ success: boolean; error?: string; kept?: string[] }>
         deleteDirectory: (dirPath: string) => Promise<{ success: boolean; error?: string; kept?: string[] }>

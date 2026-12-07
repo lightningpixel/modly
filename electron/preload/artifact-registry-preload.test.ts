@@ -69,12 +69,13 @@ test('preload exposes workspace thumbnail status/save methods', async () => {
 test('preload resolves dropped file paths through Electron webUtils', () => {
   const files: unknown[] = []
   const calls: string[] = []
+  const sent: unknown[][] = []
   const api = createElectronApi({
     invoke: async (channel: string) => {
       calls.push(channel)
       return null
     },
-    send: () => undefined,
+    send: (...args: unknown[]) => { sent.push(args) },
     on: () => undefined,
     removeAllListeners: () => undefined,
   }, { setZoomFactor: () => undefined }, {
@@ -88,4 +89,20 @@ test('preload resolves dropped file paths through Electron webUtils', () => {
   assert.equal(api.fs.getPathForFile(file), 'C:\\images\\input.png')
   assert.deepEqual(files, [file])
   assert.deepEqual(calls, [])
+  // The dropped file is one the user chose: main may let the renderer read it
+  // (GHSA-qxfr-hj5v-p352 finding 7).
+  assert.deepEqual(sent, [['fs:grantDroppedFile', 'C:\\images\\input.png']])
+})
+
+test('preload grants nothing when a file has no path on disk', () => {
+  const sent: unknown[][] = []
+  const api = createElectronApi({
+    invoke: async () => null,
+    send: (...args: unknown[]) => { sent.push(args) },
+    on: () => undefined,
+    removeAllListeners: () => undefined,
+  }, { setZoomFactor: () => undefined }, { getPathForFile: () => '' })
+
+  assert.equal(api.fs.getPathForFile({} as Parameters<typeof api.fs.getPathForFile>[0]), '')
+  assert.deepEqual(sent, [])
 })

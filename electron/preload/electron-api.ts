@@ -85,24 +85,27 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
 
     // File system dialogs + local file reading
     fs: {
-      getPathForFile:    (file: Parameters<WebUtilsLike['getPathForFile']>[0]): string =>
-        webUtils.getPathForFile(file),
+      // A path only comes back for a real file the user dropped or chose, never
+      // for one a page builds, so main lets the renderer read it.
+      getPathForFile:    (file: Parameters<WebUtilsLike['getPathForFile']>[0]): string => {
+        const filePath = webUtils.getPathForFile(file)
+        if (filePath) ipcRenderer.send('fs:grantDroppedFile', filePath)
+        return filePath
+      },
       selectImage:       (): Promise<string | null> =>
         ipcRenderer.invoke('fs:selectImage') as Promise<string | null>,
       selectMeshFile:    (): Promise<string | null> =>
         ipcRenderer.invoke('fs:selectMeshFile') as Promise<string | null>,
       saveModel:         (defaultName: string): Promise<string | null> =>
         ipcRenderer.invoke('fs:saveModel', defaultName) as Promise<string | null>,
-      readFileBase64:    (filePath: string): Promise<string> =>
-        ipcRenderer.invoke('fs:readFileBase64', filePath) as Promise<string>,
+      readFileBase64:    (filePath: string, options?: { ask?: boolean }): Promise<string> =>
+        ipcRenderer.invoke('fs:readFileBase64', filePath, options) as Promise<string>,
       selectDirectory:   (defaultPath?: string): Promise<string | null> =>
         ipcRenderer.invoke('fs:selectDirectory', defaultPath) as Promise<string | null>,
       savePath:          (args: { filters: { name: string; extensions: string[] }[]; defaultPath?: string }): Promise<string | null> =>
         ipcRenderer.invoke('fs:savePath', args) as Promise<string | null>,
-      listDir:           (dirPath: string): Promise<string[]> =>
-        ipcRenderer.invoke('fs:listDir', dirPath) as Promise<string[]>,
-      listFiles:         (dirPath: string, extensions?: string[]): Promise<string[]> =>
-        ipcRenderer.invoke('fs:listFiles', dirPath, extensions) as Promise<string[]>,
+      listFiles:         (dirPath: string, extensions?: string[], options?: { ask?: boolean }): Promise<string[]> =>
+        ipcRenderer.invoke('fs:listFiles', dirPath, extensions, options) as Promise<string[]>,
       selectTextFile:    (): Promise<string | null> =>
         ipcRenderer.invoke('fs:selectTextFile') as Promise<string | null>,
       moveDirectory:     (args: { src: string; dest: string }): Promise<{ success: boolean; error?: string; kept?: string[] }> =>
