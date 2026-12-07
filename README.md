@@ -322,27 +322,17 @@ Join the [Discord server](https://discord.gg/BvjDCvS3yr) to stay up to date with
 ## Sponsors
 
 <p align="center">
-  Thanks to our early sponsors for believing in Modly and helping make local AI 3D generation more accessible.
+  Thanks to our sponsors for believing in Modly and helping make local AI 3D generation more accessible.
 </p>
 
+<!-- Updated every day by .github/workflows/sponsors.yml on the sponsors branch. -->
 <p align="center">
-  <kbd>
-    <img src="https://images.weserv.nl/?url=github.com/DrHepa.png&w=96&h=96&fit=cover&mask=circle" width="40" height="40" alt="DrHepa" />
-    <br />
-    <sub><a href="https://github.com/DrHepa">DrHepa</a></sub>
-  </kbd>
-  &nbsp;&nbsp;
-  <kbd>
-    <img src="https://images.weserv.nl/?url=github.com/benjapenjamin.png&w=96&h=96&fit=cover&mask=circle" width="40" height="40" alt="benjapenjamin" />
-    <br />
-    <sub><a href="https://github.com/benjapenjamin">benjapenjamin</a></sub>
-  </kbd>
-  &nbsp;&nbsp;
-  <kbd>
-    <img src="https://images.weserv.nl/?url=github.com/iammojogo-sudo.png&w=96&h=96&fit=cover&mask=circle" width="40" height="40" alt="iammojogo-sudo" />
-    <br />
-    <sub><a href="https://github.com/iammojogo-sudo">iammojogo-sudo</a></sub>
-  </kbd>
+  <a href="https://github.com/sponsors/lightningpixel">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lightningpixel/modly/sponsors/sponsors-dark.svg" />
+      <img src="https://raw.githubusercontent.com/lightningpixel/modly/sponsors/sponsors-light.svg" alt="Modly sponsors" />
+    </picture>
+  </a>
 </p>
 
 ---
