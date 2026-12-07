@@ -20,6 +20,7 @@ jobs:
         run: |
           gh release create ${{ github.ref_name }} \
             --title "Modly Beta ${{ github.ref_name }}" \
+            --notes "**Code signing policy:** https://github.com/lightningpixel/modly#code-signing-policy" \
             --generate-notes \
             --latest \
             --repo ${{ github.repository }}
@@ -27,9 +28,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ─── Windows build ────────────────────────────────────────────────────────────
+  #
+  # Signature de l'installeur par SignPath (programme SignPath Foundation).
+  # Active seulement si la variable du dépôt SIGNPATH_SIGNING_POLICY_SLUG est
+  # définie : "release-signing" avec le certificat de production (chaque
+  # signature attend l'approbation manuelle d'un approbateur dans SignPath),
+  # "test-signing" pour vérifier la chaîne avec le certificat de test. Vide :
+  # installeur non signé, comme avant.
   build-windows:
     needs: create-release
     runs-on: windows-latest
+    permissions:
+      contents: write
+      # SignPath reads the unsigned installer from the workflow artifacts.
+      actions: read
+    env:
+      SIGNING_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,6 +65,56 @@ jobs:
         run: npm run build && npx electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      # upload-artifact met le fichier dans un zip : la configuration
+      # d'artefact SignPath "installer-v1" a donc <zip-file> pour racine.
+      - name: Upload unsigned installer
+        if: env.SIGNING_POLICY != ''
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: dist/Modly-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign installer (SignPath)
+        if: env.SIGNING_POLICY != ''
+        # Figée sur un commit : l'action reçoit le jeton SignPath. La liste des
+        # actions autorisées du dépôt doit contenir ce même commit.
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: modly
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: installer-v1
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Laisse le temps d'approuver la signature dans SignPath.
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: dist/signed
+
+      - name: Replace installer with the signed one
+        if: env.SIGNING_POLICY != ''
+        shell: bash
+        run: mv -f dist/signed/Modly-Setup-*.exe dist/
+
+      - name: Check signature
+        if: env.SIGNING_POLICY != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/Modly-Setup-*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          "Statut    : $($sig.Status)"
+          "Signé par : $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { throw "L'installeur n'est pas signé." }
+
+      # La signature change le sha512 et la taille de l'installeur : sans ce
+      # recalcul, electron-updater refuserait la mise à jour.
+      - name: Refresh latest.yml and blockmap
+        if: env.SIGNING_POLICY != ''
+        run: node scripts/refresh-update-info.js dist
 
       - name: Upload assets to release
         shell: bash
