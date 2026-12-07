@@ -10,6 +10,12 @@ export interface AppSettings {
   /** Local LLM engine, GGUF models, logs and config used by the agent. */
   agentDir:         string
   hfToken?:         string
+  /**
+   * Ask GitHub for a newer Modly at startup and every 2 hours: the only network
+   * access Modly makes without the user asking. On unless set to false
+   * (Settings → Application → Network); the installer's privacy notice lists it.
+   */
+  autoUpdateCheck?: boolean
 }
 
 function settingsPath(userData: string): string {
