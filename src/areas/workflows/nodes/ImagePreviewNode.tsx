@@ -59,7 +59,8 @@ export default function ImagePreviewNode({ id, selected }: { id: string; selecte
         } else {
           absPath = imageFilePath!
         }
-        const base64 = await window.electron.fs.readFileBase64(absPath)
+        // Shown on its own when the canvas opens: never prompt for an unknown file.
+        const base64 = await window.electron.fs.readFileBase64(absPath, { ask: false })
         if (!cancelled) setDataUrl(`data:${mimeFromPath(absPath)};base64,${base64}`)
       } catch {
         if (!cancelled) setDataUrl(undefined)

@@ -103,6 +103,7 @@ import { registerWorkspaceImageIpcHandlers } from './workspace-images'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
 import { ModelWeightOperations } from './model-weight-operations'
 import { readLocalFileBase64 } from './bounded-file-reader'
+import { createFileAccess, type FileUse } from './file-access'
 import { encryptSecret, decryptSecret } from './secure-store'
 import { getHfToken, initHfToken, setHfToken } from './hf-token'
 
@@ -375,6 +376,42 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   }))
 
   // File system
+  // What the renderer may read or list: see file-access.ts. The pickers below
+  // record what the user chose; a dropped file is recorded by the preload.
+  const fileAccess = createFileAccess({
+    storePath: join(app.getPath('userData'), 'file-access.json'),
+    getWorkspaceDir: () => getSettings(app.getPath('userData')).workspaceDir,
+    confirm: async (filePath: string, use: FileUse) => {
+      const options: Electron.MessageBoxOptions = {
+        type: 'question',
+        buttons: ['Allow', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: 'Modly',
+        message: use === 'list'
+          ? 'Allow Modly to open the images and text files in this folder?'
+          : 'Allow Modly to open this file?',
+        detail: `${filePath}\n\n${use === 'list' ? 'Its subfolders stay closed. ' : ''}You have not picked it in Modly before, for example because it comes from a saved workflow. Allow it only if you recognize it.`,
+      }
+      const win = getWindow()
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+      return response === 0
+    },
+  })
+
+  // Sent by the preload with the path Electron gives for a real dropped file
+  // (page code can't reach ipcRenderer). Only from the main window, and only
+  // for a file that exists.
+  ipcMain.on('fs:grantDroppedFile', (event, filePath: unknown) => {
+    if (event.sender !== getWindow()?.webContents || typeof filePath !== 'string') return
+    try {
+      if (statSync(filePath).isFile()) fileAccess.grant(filePath, 'file')
+    } catch {
+      // Gone or unreadable: nothing to allow.
+    }
+  })
+
   ipcMain.handle('fs:selectImage', async () => {
     const win = getWindow()
     if (!win) return null
@@ -385,7 +422,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       properties: ['openFile']
     })
 
-    return result.canceled ? null : result.filePaths[0]
+    if (result.canceled) return null
+    fileAccess.grant(result.filePaths[0], 'file')
+    return result.filePaths[0]
   })
 
   ipcMain.handle('fs:selectMeshFile', async () => {
@@ -398,7 +437,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       properties: ['openFile']
     })
 
-    return result.canceled ? null : result.filePaths[0]
+    if (result.canceled) return null
+    fileAccess.grant(result.filePaths[0], 'file')
+    return result.filePaths[0]
   })
 
   ipcMain.handle('fs:saveModel', async (_, defaultName: string) => {
@@ -509,13 +550,21 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     }
   })
 
-  // Read local file → base64 (bypasses file:// restrictions in the renderer)
-  ipcMain.handle('fs:readFileBase64', (_, filePath: string) => readLocalFileBase64(filePath))
+  // Read local file → base64 (bypasses file:// restrictions in the renderer).
+  // Only files the user chose or Modly wrote (GHSA-qxfr-hj5v-p352 finding 7).
+  ipcMain.handle('fs:readFileBase64', async (_, unsafePath: string, options?: { ask?: boolean }) => {
+    const filePath = await fileAccess.authorize(unsafePath, 'read', { ask: options?.ask !== false })
+    return readLocalFileBase64(filePath)
+  })
 
   ipcMain.handle('fs:readScreenshotDataUrl', async (_, filename: string) => {
-    const filePath = app.isPackaged
-      ? join(process.resourcesPath, 'screenshots', filename)
-      : join(app.getAppPath(), 'src/assets', filename)
+    if (typeof filename !== 'string' || extname(filename).toLowerCase() !== '.png') {
+      throw new Error('Only bundled PNG screenshots can be read')
+    }
+    const screenshotsDir = app.isPackaged
+      ? join(process.resourcesPath, 'screenshots')
+      : join(app.getAppPath(), 'src/assets')
+    const filePath = resolvePathWithinRoot(screenshotsDir, filename)
     const buffer = await readFile(filePath)
     return `data:image/png;base64,${buffer.toString('base64')}`
   })
@@ -1008,7 +1057,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       properties: ['openDirectory', 'createDirectory'],
       ...(defaultPath && { defaultPath }),
     })
-    return result.canceled ? null : result.filePaths[0]
+    if (result.canceled) return null
+    fileAccess.grant(result.filePaths[0], 'dir')
+    return result.filePaths[0]
   })
 
   // Cache clear — deletes and recreates the gen-cache folder
@@ -1028,9 +1079,16 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     }
   })
 
-  // Workspace filesystem-based persistence
-  const workspacePath = (...parts: string[]) =>
-    join(getSettings(app.getPath('userData')).workspaceDir, ...parts)
+  // Workspace filesystem-based persistence. Collection and file names come from
+  // the renderer: they must stay inside the workspace, and never name the
+  // workspace itself (deleteCollection removes recursively).
+  const workspaceRoot = () => getSettings(app.getPath('userData')).workspaceDir
+  const workspacePath = (...parts: string[]) => {
+    if (parts.length === 0 || parts.some((part) => typeof part !== 'string')) {
+      throw new Error('Workspace paths need a collection name')
+    }
+    return resolvePathWithinRoot(workspaceRoot(), join(...parts))
+  }
 
   registerWorkspaceAssetLibraryIpcHandlers({
     ipcMain,
@@ -1049,7 +1107,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   })
 
   ipcMain.handle('workspace:listCollections', async () => {
-    const base = workspacePath()
+    const base = workspaceRoot()
     await mkdir(base, { recursive: true })
     const entries = await readdir(base, { withFileTypes: true })
     return entries.filter(e => e.isDirectory()).map(e => e.name)
@@ -1092,21 +1150,13 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     ).catch(() => undefined)
   })
 
-  // Directory utilities for settings
-  ipcMain.handle('fs:listDir', async (_, dirPath: string) => {
-    try {
-      const entries = await readdir(dirPath, { withFileTypes: true })
-      return entries.filter(e => e.isDirectory()).map(e => e.name)
-    } catch {
-      return []
-    }
-  })
-
   // List files (not directories) in a folder, optionally filtered by extension.
-  // `extensions` are lowercase without the dot (e.g. ['txt', 'png']).
-  ipcMain.handle('fs:listFiles', async (_, dirPath: string, extensions?: string[]) => {
+  // `extensions` are lowercase without the dot (e.g. ['txt', 'png']). Only
+  // folders the user chose or the workspace (GHSA-qxfr-hj5v-p352 finding 7).
+  ipcMain.handle('fs:listFiles', async (_, unsafeDir: string, extensions?: string[], options?: { ask?: boolean }) => {
     try {
-      const wanted = extensions?.map(e => e.toLowerCase().replace(/^\./, ''))
+      const dirPath = await fileAccess.authorize(unsafeDir, 'list', { ask: options?.ask !== false })
+      const wanted = extensions?.map(e => String(e).toLowerCase().replace(/^\./, ''))
       const entries = await readdir(dirPath, { withFileTypes: true })
       return entries
         .filter(e => e.isFile())
@@ -1131,7 +1181,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       filters: [{ name: 'Text', extensions: ['txt', 'md', 'prompt'] }],
       properties: ['openFile'],
     })
-    return result.canceled ? null : result.filePaths[0]
+    if (result.canceled) return null
+    fileAccess.grant(result.filePaths[0], 'file')
+    return result.filePaths[0]
   })
 
   // Agent conversations: one JSON file each under <userData>/agent/conversations.

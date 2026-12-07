@@ -28,7 +28,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 async function renderPreview(path: string): Promise<string | null> {
   try {
-    const base64 = await window.electron.fs.readFileBase64(path)
+    // A preview the user didn't ask for: never prompt for an unknown file.
+    const base64 = await window.electron.fs.readFileBase64(path, { ask: false })
     const image = await loadImage(`data:${mimeFor(path)};base64,${base64}`)
     const scale = PREVIEW_SIZE / Math.max(image.naturalWidth, image.naturalHeight, 1)
     const canvas = document.createElement('canvas')

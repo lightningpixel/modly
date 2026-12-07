@@ -48,7 +48,9 @@ function FileSelectControl({ param, value, dirValue, onChange }: {
   useEffect(() => {
     let alive = true
     if (!dirValue) { setFiles([]); return }
-    window.electron.fs.listFiles(dirValue, param.extensions ?? undefined).then((list) => {
+    // Filled in when the canvas opens: never prompt for an unknown folder
+    // (browsing to it again grants it).
+    window.electron.fs.listFiles(dirValue, param.extensions ?? undefined, { ask: false }).then((list) => {
       if (alive) setFiles(list)
     }).catch(() => { if (alive) setFiles([]) })
     return () => { alive = false }
