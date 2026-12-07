@@ -19,7 +19,7 @@ Modly is a desktop application for Windows, Linux, and Apple Silicon macOS.
 
 ## Download
 
-Head to the [Releases](../../releases/latest) page to download the latest installer for Windows, Linux, or Apple Silicon macOS.
+Head to the [Releases](../../releases/latest) page to download the latest installer for Windows, Linux, or Apple Silicon macOS. See the [code signing policy](#code-signing-policy) for how the Windows installer is signed, and what Modly does on the network.
 
 Alternatively, you can clone the repository and run the app directly without installing:
 
@@ -344,6 +344,29 @@ Join the [Discord server](https://discord.gg/BvjDCvS3yr) to stay up to date with
     <sub><a href="https://github.com/iammojogo-sudo">iammojogo-sudo</a></sub>
   </kbd>
 </p>
+
+---
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+What is signed: the Windows installer (`Modly-Setup-<version>.exe`) published on the [Releases](../../releases) page. It is built by GitHub Actions from the tagged commit of this repository ([release workflow](.github/workflows/release.yml)), and each signing request is approved by hand before the installer is signed. Only files built from this repository are signed with this certificate: the third-party components Modly bundles, such as the embedded Python runtime, are not.
+
+Team roles:
+
+- Committers and reviewers: [Lightning Pixel](https://github.com/lightningpixel)
+- Approvers: [Lightning Pixel](https://github.com/lightningpixel)
+
+### Privacy
+
+Modly runs on your computer: your images, prompts and 3D models are never uploaded to Modly's servers, and the app contains no analytics or telemetry.
+
+Modly connects to the Internet on its own for one thing only: the **update check** (Windows and Linux). At startup and every 2 hours, Modly asks GitHub whether a newer version exists. You can turn it off in **Settings → Application → Network**.
+
+Everything else only connects when you ask for it: first-run setup (Python packages from PyPI and PyTorch), downloading or using models (Hugging Face, or the source given by the extension), installing extensions (GitHub or the source you choose), the AI assistant (llama.cpp from GitHub, and a cloud provider only if you configure one with your own API key), and extensions that use an online service.
+
+The Windows installer shows this notice before installing. See the full [privacy policy](https://modly3d.app/privacy).
 
 ---
 
