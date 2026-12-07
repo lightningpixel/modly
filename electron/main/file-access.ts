@@ -17,6 +17,10 @@ import { SCENE_MANIFEST_FILE_NAME } from './bounded-file-reader'
  *   approved by the user in a one-time prompt, for example a file referenced by
  *   a saved workflow. A refusal holds until the app restarts.
  *
+ * A folder grant covers the folder's own files, not its subfolders: nothing in
+ * the app reads deeper (For Each lists and reads one level), and allowing a
+ * folder must not open everything below it.
+ *
  * Containment is lexical on purpose: a folder linked into the workspace stays
  * readable through its workspace path.
  */
@@ -116,11 +120,9 @@ export function createFileAccess(options: FileAccessOptions): FileAccess {
 
   function isGranted(absolute: string, use: FileUse): boolean {
     const key = keyOf(absolute)
-    if (use === 'read' && grants.has(`file:${key}`)) return true
-    for (const grant of grants.values()) {
-      if (grant.kind === 'dir' && isInside(key, keyOf(grant.path))) return true
-    }
-    return false
+    if (use === 'list') return grants.has(`dir:${key}`)
+    // A file the user chose, or one directly inside a folder they chose.
+    return grants.has(`file:${key}`) || grants.has(`dir:${keyOf(p.dirname(absolute))}`)
   }
 
   function checkType(absolute: string, use: FileUse): void {

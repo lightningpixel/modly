@@ -63,16 +63,29 @@ test('a picked file is readable, its neighbours are not', async () => {
   assert.deepEqual(prompts, ['read D:\\Photos\\dog.jpg', 'list D:\\Photos'])
 })
 
-test('a picked folder covers what it contains, and .. does not escape it', async () => {
-  const { access, prompts } = await setup([false])
+test('a picked folder covers its own files only, and .. does not escape it', async () => {
+  const { access, prompts } = await setup()
   access.grant('D:\\Batch', 'dir')
   await access.authorize('D:\\Batch', 'list')
-  await access.authorize('D:\\Batch\\sub\\001.png', 'read')
-  await access.authorize('D:\\Batch\\prompts\\a.txt', 'read')
+  await access.authorize('D:\\Batch\\001.png', 'read')
+  await access.authorize('D:\\Batch\\a.txt', 'read')
+  // Not its subfolders, nor its parent.
+  await assert.rejects(access.authorize('D:\\Batch\\sub\\002.png', 'read'))
+  await assert.rejects(access.authorize('D:\\Batch\\sub', 'list'))
   await assert.rejects(access.authorize('D:\\Batch\\..\\Secret\\x.png', 'read'))
   // A sibling folder that only starts with the same name is outside.
   await assert.rejects(access.authorize('D:\\Batch2\\x.png', 'read'))
-  assert.deepEqual(prompts, ['read D:\\Secret\\x.png', 'read D:\\Batch2\\x.png'])
+  assert.deepEqual(prompts, [
+    'read D:\\Batch\\sub\\002.png', 'list D:\\Batch\\sub', 'read D:\\Secret\\x.png', 'read D:\\Batch2\\x.png',
+  ])
+})
+
+test('allowing a folder listing lets its own files be read, not deeper ones', async () => {
+  const { access, prompts } = await setup([true, false])
+  await access.authorize('E:\\Shots', 'list')
+  await access.authorize('E:\\Shots\\001.png', 'read')
+  await assert.rejects(access.authorize('E:\\Shots\\private\\x.png', 'read'))
+  assert.deepEqual(prompts, ['list E:\\Shots', 'read E:\\Shots\\private\\x.png'])
 })
 
 test('an unknown path is asked once; allowing is remembered across restarts', async () => {

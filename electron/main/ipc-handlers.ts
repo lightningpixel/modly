@@ -389,8 +389,10 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         cancelId: 1,
         noLink: true,
         title: 'Modly',
-        message: use === 'list' ? 'Allow Modly to list the files in this folder?' : 'Allow Modly to open this file?',
-        detail: `${filePath}\n\nYou have not picked it in Modly before, for example because it comes from a saved workflow. Allow it only if you recognize it.`,
+        message: use === 'list'
+          ? 'Allow Modly to open the images and text files in this folder?'
+          : 'Allow Modly to open this file?',
+        detail: `${filePath}\n\n${use === 'list' ? 'Its subfolders stay closed. ' : ''}You have not picked it in Modly before, for example because it comes from a saved workflow. Allow it only if you recognize it.`,
       }
       const win = getWindow()
       const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
@@ -398,7 +400,17 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     },
   })
 
-  ipcMain.on('fs:grantDroppedFile', (_, filePath: string) => fileAccess.grant(filePath, 'file'))
+  // Sent by the preload with the path Electron gives for a real dropped file
+  // (page code can't reach ipcRenderer). Only from the main window, and only
+  // for a file that exists.
+  ipcMain.on('fs:grantDroppedFile', (event, filePath: unknown) => {
+    if (event.sender !== getWindow()?.webContents || typeof filePath !== 'string') return
+    try {
+      if (statSync(filePath).isFile()) fileAccess.grant(filePath, 'file')
+    } catch {
+      // Gone or unreadable: nothing to allow.
+    }
+  })
 
   ipcMain.handle('fs:selectImage', async () => {
     const win = getWindow()
