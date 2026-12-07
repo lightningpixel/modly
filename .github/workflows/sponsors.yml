@@ -1,0 +1,69 @@
+name: Sponsors
+
+# Rebuilds the sponsor wall shown in the README (current and past public
+# GitHub sponsors) and publishes it on the `sponsors` branch, which only holds
+# these images. main and dev are protected, so the README points to that
+# branch instead of being rewritten by a bot.
+on:
+  schedule:
+    - cron: '23 5 * * *' # every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sponsors
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the sponsor images
+        env:
+          # Optional. Only needed if GITHUB_TOKEN can't read the sponsors list:
+          # then a classic personal token with the read:user scope.
+          SPONSORS_TOKEN: ${{ secrets.SPONSORS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/sponsors-svg.mjs "$RUNNER_TEMP/sponsors"
+
+      - name: Publish on the sponsors branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}/sponsors
+        run: |
+          cat > README.md <<'EOF'
+          # Sponsor images
+
+          Updated every day by `.github/workflows/sponsors.yml`. The README on
+          `main` shows these images. Do not edit this branch by hand.
+          EOF
+          git init -q -b sponsors
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # Start from the branch if it exists, or create it on the first run.
+          if git ls-remote --exit-code --heads origin sponsors > /dev/null; then
+            git fetch -q --depth 1 origin sponsors
+            git update-ref refs/heads/sponsors FETCH_HEAD
+            git reset -q
+          fi
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No change in the sponsor list."
+            exit 0
+          fi
+          git commit -q -m 'Update sponsors'
+          git push -q origin sponsors
+          echo "Sponsor images updated."
