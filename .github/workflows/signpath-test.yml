@@ -1,0 +1,109 @@
+name: SignPath test
+
+# Vérifie la chaîne de signature avec le certificat de TEST de SignPath :
+# construit l'installeur Windows, le fait signer, recalcule latest.yml et le
+# blockmap, puis garde le résultat en artefact du workflow.
+# Ne crée ni ne modifie aucune release.
+
+on:
+  push:
+    branches:
+      - signpath-test
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign-windows:
+    runs-on: windows-latest
+    steps:
+      # Échoue tout de suite plutôt qu'après 15 minutes de build.
+      - name: Check SignPath settings
+        shell: bash
+        env:
+          ORG_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          [ -n "$ORG_ID" ] || { echo "::error::Variable SIGNPATH_ORGANIZATION_ID manquante"; exit 1; }
+          [ "$HAS_TOKEN" = "true" ] || { echo "::error::Secret SIGNPATH_API_TOKEN manquant"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Download Python embed
+        run: node scripts/download-python-embed.js
+
+      - name: Build & Package (Windows)
+        shell: bash
+        run: npm run build && npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      # upload-artifact met le fichier dans un zip : la configuration
+      # d'artefact SignPath "installer-v1" a donc <zip-file> pour racine.
+      - name: Upload unsigned installer
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: dist/Modly-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign installer (SignPath, test certificate)
+        id: signpath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: modly
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: installer-v1
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: dist/signed
+
+      - name: Replace installer with the signed one
+        shell: bash
+        run: |
+          ls -la dist/signed
+          mv -f dist/signed/Modly-Setup-*.exe dist/
+
+      # Le certificat de test est auto-signé : Windows ne lui fait pas
+      # confiance (statut UnknownError attendu), mais la signature doit exister.
+      - name: Check signature
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/Modly-Setup-*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          "Fichier : $($exe.Name)"
+          "Statut  : $($sig.Status)"
+          "Signé par : $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { throw "L'installeur n'est pas signé." }
+
+      # La signature change le sha512 et la taille de l'installeur.
+      - name: Refresh latest.yml and blockmap
+        run: node scripts/refresh-update-info.js dist
+
+      - name: Upload signed installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-installer
+          path: |
+            dist/Modly-Setup-*.exe
+            dist/Modly-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 7
