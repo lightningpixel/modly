@@ -87,6 +87,10 @@ class ExtensionProcess:
     def _build_env(self) -> dict:
         from services.generator_registry import MODELS_DIR, WORKSPACE_DIR
         env = os.environ.copy()
+        # Strip Hugging Face credentials so third-party extension workers
+        # cannot read the host's token (downloads pass it explicitly).
+        env.pop("HF_TOKEN", None)
+        env.pop("HUGGING_FACE_HUB_TOKEN", None)
         env["EXTENSION_DIR"] = str(self.ext_dir)
         env["MODELS_DIR"]    = str(MODELS_DIR)
         env["WORKSPACE_DIR"] = str(WORKSPACE_DIR)

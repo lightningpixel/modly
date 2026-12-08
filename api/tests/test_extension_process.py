@@ -148,6 +148,23 @@ class BuildEnvTests(unittest.TestCase):
             {"base": str(Path("/tmp/models/ext/_shared/base"))},
         )
 
+    def test_strips_hf_tokens_from_worker_env(self) -> None:
+        import os
+        from unittest import mock
+
+        proc = _make_proc()
+        with mock.patch.dict(
+            os.environ,
+            {
+                "HF_TOKEN": "hf_secret_token",
+                "HUGGING_FACE_HUB_TOKEN": "hf_hub_secret_token",
+            },
+            clear=False,
+        ):
+            env = proc._build_env()
+        self.assertNotIn("HF_TOKEN", env)
+        self.assertNotIn("HUGGING_FACE_HUB_TOKEN", env)
+
 
 class MissingModuleExtractionTests(unittest.TestCase):
     def test_extracts_module_name_from_message(self) -> None:
