@@ -158,12 +158,119 @@ class BuildEnvTests(unittest.TestCase):
             {
                 "HF_TOKEN": "hf_secret_token",
                 "HUGGING_FACE_HUB_TOKEN": "hf_hub_secret_token",
+                "HUGGINGFACE_HUB_TOKEN": "hf_legacy_secret_token",
             },
             clear=False,
         ):
             env = proc._build_env()
         self.assertNotIn("HF_TOKEN", env)
         self.assertNotIn("HUGGING_FACE_HUB_TOKEN", env)
+        self.assertNotIn("HUGGINGFACE_HUB_TOKEN", env)
+
+
+class GatedExtensionDownloadTests(unittest.TestCase):
+    def test_registry_downloads_gated_hf_repo_host_side_before_worker_load(self) -> None:
+        import os
+        import sys
+        import types
+        from unittest import mock
+        from services.generator_registry import GeneratorRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = Path(tmp) / "models" / "gated" / "generate"
+            manifest = {
+                "id": "gated/generate",
+                "name": "Gated Model",
+                "hf_repo": "org/gated-model",
+                "hf_skip_prefixes": ["unused/"],
+                "download_check": "weights.safetensors",
+            }
+            proc = ExtensionProcess(ext_dir=Path(tmp) / "ext", manifest=manifest)
+            proc.model_dir = model_dir
+
+            events: list[str] = []
+            seen_download_kwargs: dict = {}
+
+            def fake_snapshot_download(**kwargs):
+                seen_download_kwargs.update(kwargs)
+                if kwargs.get("token") != "hf_gated_secret":
+                    raise RuntimeError("401 Client Error: Unauthorized for gated repo")
+                events.append("download")
+                local_dir = Path(kwargs["local_dir"])
+                local_dir.mkdir(parents=True, exist_ok=True)
+                (local_dir / "weights.safetensors").write_bytes(b"ok")
+
+            fake_hub = types.ModuleType("huggingface_hub")
+            fake_hub.snapshot_download = fake_snapshot_download  # type: ignore[attr-defined]
+
+            worker_env_at_load: dict = {}
+
+            def fake_load() -> None:
+                events.append("load")
+                self.assertTrue(proc.is_downloaded())
+                worker_env_at_load.update(proc._build_env())
+                proc._loaded = True
+
+            proc.load = fake_load  # type: ignore[method-assign]
+
+            registry = GeneratorRegistry()
+            registry._generators = {"gated/generate": proc}
+            registry._manifests = {"gated/generate": manifest}
+
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "HF_TOKEN": "hf_gated_secret",
+                        "HUGGING_FACE_HUB_TOKEN": "hf_gated_secret",
+                    },
+                    clear=False,
+                ),
+                mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}),
+            ):
+                loaded = registry.get_ready_generator("gated/generate")
+
+            self.assertIs(loaded, proc)
+            self.assertEqual(events, ["download", "load"])
+            self.assertEqual(seen_download_kwargs["repo_id"], "org/gated-model")
+            self.assertEqual(seen_download_kwargs["local_dir"], str(model_dir))
+            self.assertEqual(seen_download_kwargs["token"], "hf_gated_secret")
+            self.assertIn("unused/", seen_download_kwargs["ignore_patterns"])
+            self.assertNotIn("HF_TOKEN", worker_env_at_load)
+            self.assertNotIn("HUGGING_FACE_HUB_TOKEN", worker_env_at_load)
+            self.assertNotIn("HUGGINGFACE_HUB_TOKEN", worker_env_at_load)
+
+    def test_registry_skips_host_download_when_extension_has_no_hf_repo(self) -> None:
+        from services.generator_registry import GeneratorRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {"id": "custom/generate", "name": "Custom Loader"}
+            proc = ExtensionProcess(ext_dir=Path(tmp) / "ext", manifest=manifest)
+            proc.model_dir = Path(tmp) / "models" / "custom" / "generate"
+
+            downloaded_called = False
+            load_called = False
+
+            def fail_download() -> None:
+                nonlocal downloaded_called
+                downloaded_called = True
+                raise AssertionError("_auto_download should not run without hf_repo")
+
+            def fake_load() -> None:
+                nonlocal load_called
+                load_called = True
+                proc._loaded = True
+
+            proc._auto_download = fail_download  # type: ignore[method-assign]
+            proc.load = fake_load  # type: ignore[method-assign]
+
+            registry = GeneratorRegistry()
+            registry._generators = {"custom/generate": proc}
+            registry._manifests = {"custom/generate": manifest}
+
+            registry.get_ready_generator("custom/generate")
+            self.assertFalse(downloaded_called)
+            self.assertTrue(load_called)
 
 
 class MissingModuleExtractionTests(unittest.TestCase):

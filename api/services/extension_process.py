@@ -70,10 +70,11 @@ class ExtensionProcess:
         self._run:    Optional[_Run]             = None
 
         # Mirrors BaseGenerator attributes used by the registry
-        self.hf_repo          = manifest.get("hf_repo", "")
-        self.hf_skip_prefixes = manifest.get("hf_skip_prefixes", [])
-        self.download_check   = manifest.get("download_check", "")
-        self._params_schema   = manifest.get("params_schema", [])
+        self.hf_repo             = manifest.get("hf_repo", "")
+        self.hf_skip_prefixes    = manifest.get("hf_skip_prefixes", [])
+        self.hf_include_prefixes = manifest.get("hf_include_prefixes", [])
+        self.download_check      = manifest.get("download_check", "")
+        self._params_schema      = manifest.get("params_schema", [])
 
         # Public metadata
         self.MODEL_ID     = manifest.get("id", "")
@@ -88,9 +89,11 @@ class ExtensionProcess:
         from services.generator_registry import MODELS_DIR, WORKSPACE_DIR
         env = os.environ.copy()
         # Strip Hugging Face credentials so third-party extension workers
-        # cannot read the host's token (downloads pass it explicitly).
+        # cannot read the host's token (the API downloads hf_repo weights
+        # before starting the worker).
         env.pop("HF_TOKEN", None)
         env.pop("HUGGING_FACE_HUB_TOKEN", None)
+        env.pop("HUGGINGFACE_HUB_TOKEN", None)
         env["EXTENSION_DIR"] = str(self.ext_dir)
         env["MODELS_DIR"]    = str(MODELS_DIR)
         env["WORKSPACE_DIR"] = str(WORKSPACE_DIR)
@@ -347,6 +350,23 @@ class ExtensionProcess:
         if self.download_check:
             return (self.model_dir / self.download_check).exists()
         return self.model_dir.exists() and any(self.model_dir.iterdir())
+
+    def _auto_download(self) -> None:
+        """Download weights host-side before spawning the worker subprocess."""
+        if self.model_dir is None:
+            raise RuntimeError(
+                f"[{self.MODEL_ID}] Cannot download: model_dir is not configured."
+            )
+        from services.generators.base import download_hf_repo
+
+        download_hf_repo(
+            model_id=self.MODEL_ID,
+            label=self.__class__.__name__,
+            hf_repo=self.hf_repo,
+            model_dir=self.model_dir,
+            hf_skip_prefixes=self.hf_skip_prefixes,
+            hf_include_prefixes=self.hf_include_prefixes,
+        )
 
     def is_loaded(self) -> bool:
         return self._loaded and self._proc is not None and self._proc.poll() is None

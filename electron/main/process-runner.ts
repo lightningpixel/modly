@@ -3,6 +3,7 @@ import { spawn }       from 'child_process'
 import { existsSync }  from 'fs'
 import { join }        from 'path'
 import { app }         from 'electron'
+import { stripHfTokens } from './child-env'
 
 // ─── Worker code for JS process extensions ────────────────────────────────────
 
@@ -93,6 +94,7 @@ export class ProcessRunner implements IProcessRunner {
     return new Promise((resolve, reject) => {
       const worker = new Worker(WORKER_CODE, {
         eval: true,
+        env: stripHfTokens(process.env),
         workerData: {
           extDir:       this.extDir,
           entry:        this.entry,
@@ -216,7 +218,7 @@ export class PythonProcessRunner implements IProcessRunner {
       const proc = spawn(this.pythonExe, [this.scriptPath], {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: {
-          ...process.env,
+          ...stripHfTokens(process.env),
           // Force UTF-8 stdio so Unicode prints from process extensions do not
           // crash under legacy Windows codepages (cp1252/cp932).
           PYTHONUTF8: '1',

@@ -87,9 +87,10 @@ class BaseGenerator(ABC):
         self.outputs_dir       = outputs_dir
         self._model            = None
         # Injected by the registry from the manifest
-        self.hf_repo:          str  = ""
-        self.hf_skip_prefixes: list = []
-        self.download_check:   str  = ""   # relative path to check in model_dir
+        self.hf_repo:             str  = ""
+        self.hf_skip_prefixes:    list = []
+        self.hf_include_prefixes: list = []
+        self.download_check:      str  = ""   # relative path to check in model_dir
         self._params_schema:   list = []   # params declared in the manifest
         # Host-resolved extension-scoped shared weight roots, keyed by group id.
         # Model identity and the private model_dir remain unchanged.
@@ -209,26 +210,14 @@ class BaseGenerator(ABC):
         Used as a fallback when is_downloaded() returns False.
         Extensions can override this method for custom logic.
         """
-        if not self.hf_repo:
-            raise RuntimeError(
-                f"[{self.MODEL_ID}] Cannot download: hf_repo not configured. "
-                "Check the extension's manifest.json."
-            )
-
-        from huggingface_hub import snapshot_download
-
-        print(f"[{self.__class__.__name__}] Downloading {self.hf_repo} -> {self.model_dir} ...")
-        self.model_dir.mkdir(parents=True, exist_ok=True)
-
-        ignore = list(self.hf_skip_prefixes) + [
-            "*.md", "LICENSE", "NOTICE", "Notice.txt", ".gitattributes",
-        ]
-        snapshot_download(
-            repo_id=self.hf_repo,
-            local_dir=str(self.model_dir),
-            ignore_patterns=ignore,
+        download_hf_repo(
+            model_id=self.MODEL_ID,
+            label=self.__class__.__name__,
+            hf_repo=self.hf_repo,
+            model_dir=self.model_dir,
+            hf_skip_prefixes=self.hf_skip_prefixes,
+            hf_include_prefixes=self.hf_include_prefixes,
         )
-        print(f"[{self.__class__.__name__}] Download complete.")
 
     # ------------------------------------------------------------------ #
     # Helpers
@@ -242,3 +231,51 @@ class BaseGenerator(ABC):
     ) -> None:
         if progress_cb:
             progress_cb(pct, step)
+
+
+def download_hf_repo(
+    *,
+    model_id: str,
+    label: str,
+    hf_repo: str,
+    model_dir: Path,
+    hf_skip_prefixes: Optional[list] = None,
+    hf_include_prefixes: Optional[list] = None,
+) -> None:
+    """Download weights from a HuggingFace repo into ``model_dir``."""
+    if not hf_repo:
+        raise RuntimeError(
+            f"[{model_id}] Cannot download: hf_repo not configured. "
+            "Check the extension's manifest.json."
+        )
+
+    import os
+    from huggingface_hub import snapshot_download
+
+    print(f"[{label}] Downloading {hf_repo} -> {model_dir} ...")
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    ignore = list(hf_skip_prefixes or []) + [
+        "*.md", "LICENSE", "NOTICE", "Notice.txt", ".gitattributes",
+    ]
+    kwargs: dict = {
+        "repo_id": hf_repo,
+        "local_dir": str(model_dir),
+        "ignore_patterns": ignore,
+    }
+    if hf_include_prefixes:
+        kwargs["allow_patterns"] = [
+            p if any(ch in p for ch in "*?[") else f"{p}*"
+            for p in hf_include_prefixes
+        ]
+    hf_token = (
+        os.environ.get("HUGGING_FACE_HUB_TOKEN")
+        or os.environ.get("HF_TOKEN")
+        or os.environ.get("HUGGINGFACE_HUB_TOKEN")
+        or None
+    )
+    if hf_token:
+        kwargs["token"] = hf_token
+
+    snapshot_download(**kwargs)
+    print(f"[{label}] Download complete.")
