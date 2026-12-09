@@ -22,6 +22,7 @@ interface Props {
   downloading:      DownloadMap
   sharedGroups:     SharedWeightGroupState[]
   loadError?:       string
+  downloadError?:   string
   disabled?:        boolean
   onInstall:        (node: ExtensionNode, fullId: string, variantId?: string) => void
   onInstallAll:     (ext: AnyExtension) => void
@@ -34,12 +35,13 @@ interface Props {
   onRepaired:       () => void | Promise<void>
   onSynced:         () => void
   onClose:          () => void
+  returnAction?:    { label: string; onClick: () => void }
 }
 
 export function ExtensionDrawer({
-  ext, installedIds, localDataIds, downloading, sharedGroups, loadError, disabled,
+  ext, installedIds, localDataIds, downloading, sharedGroups, loadError, downloadError, disabled,
   onInstall, onInstallAll, onPauseDownload, onCancelDownload,
-  onUninstallNode, onDeleteSharedGroup, onDeleteWeightVariant, onUninstall, onRepaired, onSynced, onClose,
+  onUninstallNode, onDeleteSharedGroup, onDeleteWeightVariant, onUninstall, onRepaired, onSynced, onClose, returnAction,
 }: Props): JSX.Element {
   const navigate = useNavStore((s) => s.navigate)
   const installedWeightVariants = useExtensionsStore((s) => s.installedWeightVariants)
@@ -63,6 +65,8 @@ export function ExtensionDrawer({
   const isLocal = typeof ext.source === 'string' && ext.source.startsWith('local://')
   const localPath = isLocal ? ext.source!.replace('local://', '') : null
   const { total, done, installing, hasAvailable } = extInstallSummary(ext, installedIds, downloading)
+  const canDownload = isModel && (hasAvailable || (!!returnAction && installing))
+  const returnIsPrimary = !!returnAction && !isCorrupted && !canDownload
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -137,6 +141,12 @@ export function ExtensionDrawer({
               <path d="M5 5l14 14M19 5 5 19" />
             </svg>
           </button>
+          {returnAction && !returnIsPrimary && (
+            <button type="button" onClick={returnAction.onClick}
+              className="mb-3 text-xs font-medium text-accent-light hover:underline">
+              {returnAction.label}
+            </button>
+          )}
           <div className="flex items-center gap-3.5 pr-8">
             <div className={`shrink-0 w-[52px] h-[52px] p-3 rounded-[13px] bg-zinc-800 ring-1 ring-inset ring-zinc-700/50 ${isModel ? 'text-accent-light' : 'text-emerald-400'}`}>
               {isModel ? ICONS.spark : ICONS.cube}
@@ -393,6 +403,13 @@ export function ExtensionDrawer({
           </div>
         </div>
 
+        {downloadError && (
+          <div role="alert" className="mx-5 mb-3 max-h-24 shrink-0 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-red-800/40 bg-red-950/35 px-3 py-2 text-xs text-red-200">
+            <p className="font-semibold">Model download failed</p>
+            <p className="mt-1">{downloadError}</p>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="px-5 py-4 border-t border-zinc-800/80 flex items-center gap-2.5 shrink-0">
           {isCorrupted && !ext.builtin ? (
@@ -408,21 +425,23 @@ export function ExtensionDrawer({
               </svg>
               Delete broken folder
             </button>
-          ) : isModel && hasAvailable ? (
+          ) : canDownload ? (
             <button
               onClick={() => onInstallAll(ext)}
               disabled={disabled || installing}
               className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-[9px] text-xs font-semibold bg-accent text-white hover:bg-accent-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span className="w-3.5 h-3.5">{ICONS.download}</span>
-              {installing ? 'Installing…' : 'Install all nodes'}
+              {returnAction
+                ? installing ? 'Downloading weights…' : downloadError ? 'Retry download' : 'Download weights'
+                : installing ? 'Installing…' : 'Install all nodes'}
             </button>
           ) : (
             <button
-              onClick={() => { onClose(); navigate('workflows') }}
+              onClick={returnAction?.onClick ?? (() => { onClose(); navigate('workflows') })}
               className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-[9px] text-xs font-semibold bg-accent text-white hover:bg-accent-dark transition-colors"
             >
-              Use in workflow
+              {returnAction?.label ?? 'Use in workflow'}
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 6l6 6-6 6" />
               </svg>

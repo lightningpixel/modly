@@ -58,7 +58,8 @@ export default function GenerationHUD(): JSX.Element | null {
 
   const status = currentJob?.status
   const isActive = status === 'uploading' || status === 'generating'
-  const isVisible = status === 'uploading' || status === 'generating' || status === 'error'
+  // The workflow panel offers retry using the same image and workflow.
+  const isVisible = isActive || (status === 'error' && !currentJob?.workflowId)
 
   // Elapsed timer — based on currentJob.createdAt so it survives navigation
   useEffect(() => {

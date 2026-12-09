@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { create } from 'zustand'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
+import { openImageTo3D } from '@areas/generate/useImageTo3D'
+import { IMAGE_TO_3D_EXTENSION_ID } from '@areas/generate/imageTo3DWorkflow'
 import type { AnyExtension, ModelExtension, SharedWeightGroupState } from '@shared/types/electron.d'
 import { deleteModelsThenUninstallExtension, formatModelName, installModelAndRefresh, installModelQueue } from './utils'
 import { ExtensionCard } from './components/ExtensionCard'
@@ -25,6 +28,21 @@ const SORTS: { id: SortId; label: string }[] = [
   { id: 'name', label: 'Name (A–Z)' },
   { id: 'type', label: 'Type' },
 ]
+
+// Downloads can finish while the user is on Home or Generate.
+const useModelDownloads = create<{ downloading: DownloadMap; downloadErrors: Record<string, string> }>(
+  () => ({ downloading: {}, downloadErrors: {} }),
+)
+const weightRequests = new Set<string>()
+const installQueues = new Set<string>()
+
+function setDownloading(update: (current: DownloadMap) => DownloadMap): void {
+  useModelDownloads.setState(({ downloading }) => ({ downloading: update(downloading) }))
+}
+
+function setDownloadErrors(update: (current: Record<string, string>) => Record<string, string>): void {
+  useModelDownloads.setState(({ downloadErrors }) => ({ downloadErrors: update(downloadErrors) }))
+}
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -52,7 +70,7 @@ export default function ModelsPage(): JSX.Element {
   const [installedNodeIds, setInstalledNodeIds] = useState<string[]>([])
   const [localDataIds, setLocalDataIds] = useState<string[]>([])
   const [sharedGroupStates, setSharedGroupStates] = useState<Record<string, SharedWeightGroupState[]>>({})
-  const [downloading, setDownloading] = useState<DownloadMap>({})
+  const { downloading, downloadErrors } = useModelDownloads()
 
   // Uninstall modal state
   const [uninstallTarget, setUninstallTarget] = useState<string | null>(null)
@@ -69,12 +87,18 @@ export default function ModelsPage(): JSX.Element {
 
   // Another page asked to open an extension (e.g. a weight variant picked but not installed)
   const extensionToOpen = useNavStore((s) => s.params?.extension ?? null)
+  const starterReturn = useNavStore((s) => s.params?.starterReturn ?? null)
+  const navigate = useNavStore((s) => s.navigate)
+  const [setupOrigin, setSetupOrigin] = useState<string | null>(starterReturn)
+  const setupReturnLabel = setupOrigin === 'generate' ? 'Back to Generate' : 'Back to Home'
+  const returnToSetup = setupOrigin === 'generate' ? openImageTo3D : () => navigate('home')
   const clearParams     = useNavStore((s) => s.clearParams)
   useEffect(() => {
     if (!extensionToOpen) return
     setSelectedId(extensionToOpen)
+    setSetupOrigin(starterReturn)
     clearParams()
-  }, [extensionToOpen, clearParams])
+  }, [extensionToOpen, starterReturn, clearParams])
 
   // GitHub extension install form
   const [showGHForm, setShowGHForm] = useState(false)
@@ -82,7 +106,6 @@ export default function ModelsPage(): JSX.Element {
   const [ghErr,      setGhErr]      = useState<string | null>(null)
 
   const installedRefreshRevision = useRef(0)
-  const installQueues = useRef(new Set<string>())
 
   // ── Init ──────────────────────────────────────────────────────────────────
 
@@ -151,7 +174,7 @@ export default function ModelsPage(): JSX.Element {
           },
         }
       })
-      if (percent === 100) {
+      if (percent === 100 && !weightRequests.has(id)) {
         const exts = useExtensionsStore.getState().modelExtensions
         refreshInstalledIds(exts).then(() => {
           setDownloading((prev) => { const n = { ...prev }; delete n[id]; return n })
@@ -186,6 +209,13 @@ export default function ModelsPage(): JSX.Element {
 
   async function handleInstallNode(node: ExtensionNode, fullId: string, variantId?: string) {
     if (!nodeHasManagedWeights(node)) return { success: true }
+    if (weightRequests.has(fullId)) return { success: false }
+    weightRequests.add(fullId)
+    setDownloadErrors((prev) => {
+      const next = { ...prev }
+      delete next[fullId]
+      return next
+    })
     setDownloading((prev) => ({ ...prev, [fullId]: { ...(prev[fullId] ?? { percent: 0 }), variantId, paused: false, status: 'Starting…' } }))
     try {
       const result = await installModelAndRefresh(
@@ -193,21 +223,23 @@ export default function ModelsPage(): JSX.Element {
         () => refreshInstalledIds(useExtensionsStore.getState().modelExtensions),
       )
       if (!result.success && !result.paused && !result.cancelled) {
-        setGhErr(result.error ?? 'Download failed')
+        setDownloadErrors((prev) => ({ ...prev, [fullId]: result.error ?? 'Download failed.' }))
       }
       if (!result.paused) setDownloading((prev) => { const next = { ...prev }; delete next[fullId]; return next })
       return result
     } catch (err) {
-      const error = String(err)
-      setGhErr(error)
+      const error = err instanceof Error ? err.message : String(err)
+      setDownloadErrors((prev) => ({ ...prev, [fullId]: error }))
       setDownloading((prev) => { const next = { ...prev }; delete next[fullId]; return next })
       return { success: false, error }
+    } finally {
+      weightRequests.delete(fullId)
     }
   }
 
   async function handleInstallAll(ext: AnyExtension) {
-    if (ext.type !== 'model' || installQueues.current.has(ext.id)) return
-    installQueues.current.add(ext.id)
+    if (ext.type !== 'model' || installQueues.has(ext.id)) return
+    installQueues.add(ext.id)
     try {
       const nodes = new Map(ext.nodes.filter(nodeHasManagedWeights).map((node) => [`${ext.id}/${node.id}`, node]))
       await installModelQueue(
@@ -216,7 +248,7 @@ export default function ModelsPage(): JSX.Element {
         (id) => handleInstallNode(nodes.get(id)!, id),
       )
     } finally {
-      installQueues.current.delete(ext.id)
+      installQueues.delete(ext.id)
     }
   }
 
@@ -226,9 +258,12 @@ export default function ModelsPage(): JSX.Element {
   }
 
   async function handleCancelDownload(fullId: string) {
-    setDownloading((prev) => { const n = { ...prev }; delete n[fullId]; return n })
     const result = await window.electron.model.cancelDownload(fullId)
-    if (!result.success) setGhErr(result.error ?? 'Could not cancel download')
+    if (result.success) {
+      setDownloading((prev) => { const n = { ...prev }; delete n[fullId]; return n })
+    } else {
+      setDownloadErrors((prev) => ({ ...prev, [fullId]: result.error ?? 'Could not cancel download.' }))
+    }
     await refreshInstalledIds(useExtensionsStore.getState().modelExtensions)
   }
 
@@ -389,6 +424,7 @@ export default function ModelsPage(): JSX.Element {
       {/* ── Page head ────────────────────────────────────────────────────── */}
       <div className="flex items-start justify-between gap-6 px-7 pt-6 pb-4 shrink-0">
         <div>
+          {setupOrigin && <button type="button" className="mb-2 text-xs font-medium text-accent-light hover:underline" onClick={returnToSetup}>{setupReturnLabel}</button>}
           <h1 className="text-[21px] font-semibold text-zinc-100 tracking-tight">Extensions</h1>
           <p className="mt-1 text-[13px] text-zinc-500">
             <b className="font-semibold text-zinc-200">{counts.all}</b> installed
@@ -685,6 +721,7 @@ export default function ModelsPage(): JSX.Element {
           downloading={downloading}
           sharedGroups={sharedGroupStates[selectedExt.id] ?? []}
           loadError={extLoadError(selectedExt)}
+          downloadError={selectedExt.nodes.map((node) => downloadErrors[`${selectedExt.id}/${node.id}`]).find(Boolean)}
           disabled={isBusy}
           onInstall={handleInstallNode}
           onInstallAll={handleInstallAll}
@@ -697,6 +734,7 @@ export default function ModelsPage(): JSX.Element {
           onRepaired={() => reloadExtensions()}
           onSynced={() => reloadExtensions()}
           onClose={() => setSelectedId(null)}
+          returnAction={setupOrigin && selectedExt.id === IMAGE_TO_3D_EXTENSION_ID ? { label: setupReturnLabel, onClick: returnToSetup } : undefined}
         />
       )}
 

@@ -57,6 +57,14 @@ const _liveParams  = { current: new Map<string, Record<string, unknown>>() }
 const _record = { current: null as WorkflowRunRecord | null }
 let _recordWrites: Promise<void> = Promise.resolve()
 
+function workflowErrorMessage(error: unknown): string {
+  if (axios.isAxiosError<{ detail?: unknown }>(error)) {
+    const detail = error.response?.data?.detail
+    if (typeof detail === 'string' && detail.trim()) return detail
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
 function nowSeconds(): number {
   return Date.now() / 1000
 }
@@ -745,7 +753,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
         if (!isIterator(w.type)) continue
         const dir = (w.data.params?.dir as string | undefined)?.trim()
         const fail = (msg: string, step: string): void => {
-          set((s) => ({ runState: { ...s.runState, status: 'error', error: msg, blockStep: step }, activeNodeId: null }))
+          set({ activeWorkflowId: workflow.id, runState: { ...IDLE, status: 'error', error: msg, blockStep: step }, activeNodeId: null })
           finishRecord('error', { error: msg })
         }
         if (!dir) { fail('For Each: pick a folder first', 'No folder selected'); return }
@@ -754,7 +762,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
           if (files.length === 0) { fail(`For Each: no matching files in ${dir}`, 'Empty folder'); return }
           iteratorFiles.set(w.id, files)
         } catch (err) {
-          fail(String(err), 'Failed to read folder'); return
+          fail(workflowErrorMessage(err), 'Failed to read folder'); return
         }
       }
 
@@ -845,8 +853,10 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
         },
       })
 
+      const generationId = crypto.randomUUID()
       appState.setCurrentJob({
-        id:        crypto.randomUUID(),
+        id:        generationId,
+        workflowId: workflow.id,
         imageFile: selectedImagePath ?? '__workflow__',
         status:    'generating',
         progress:  0,
@@ -1040,10 +1050,12 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
         finalize(ctx)
       } catch (err) {
         if (!_cancel.current) {
-          set((s) => ({ runState: { ...s.runState, status: 'error', error: String(err) }, activeNodeId: null }))
-          finishRecord('error', { error: String(err) })
-          useAppStore.getState().updateCurrentJob({ status: 'error', error: String(err) })
-          void showRunErrorNotification({ title: 'Workflow run failed', name: workflow.name, error: err })
+          const error = workflowErrorMessage(err)
+          set((s) => ({ runState: { ...s.runState, status: 'error', error }, activeNodeId: null }))
+          finishRecord('error', { error })
+          const app = useAppStore.getState()
+          if (app.currentJob?.id === generationId) app.updateCurrentJob({ status: 'error', error })
+          void showRunErrorNotification({ title: 'Workflow run failed', name: workflow.name, error })
         }
       }
     },

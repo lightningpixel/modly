@@ -32,6 +32,7 @@ export interface GenerationJob {
   originalOutputUrl?: string   // mesh URL before any optimization
   thumbnailUrl?: string
   modelId?: string             // model used for this generation
+  workflowId?: string          // workflow that owns this generation job
   originalTriangles?: number   // polygon count of the original mesh
   generationOptions?: GenerationOptions
   error?: string
