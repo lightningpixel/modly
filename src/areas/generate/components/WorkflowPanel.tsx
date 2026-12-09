@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ReactFlowProvider,
   useNodesState, useEdgesState, useReactFlow,
@@ -13,13 +13,15 @@ import { useWorkflowRunStore } from '@areas/workflows/workflowRunStore'
 import { useWaitButton } from '@areas/workflows/useWaitButton'
 import { buildAllWorkflowExtensions, getWorkflowExtension } from '@areas/workflows/mockExtensions'
 import { validateWorkflowPreflight } from '@areas/workflows/preflight'
-import { mimeFromPath } from '@areas/workflows/nodes/imageUtils'
 import { SUPPORTED_IMAGE_TYPES, saveImageToWorkspace, takePastedImage, useImageHandoff } from '@shared/utils/imageInput'
 import type { WorkflowExtension } from '@areas/workflows/mockExtensions'
 import type { Workflow, WFNode, WFEdge, ParamSchema } from '@shared/types/electron.d'
 import { PICKER_LABELS, openParamPicker, resolvePickerIntent } from '@shared/utils/paramPicker'
 import { FloatInput, IntInput, PickerIcon } from '@shared/components/ui'
 import { isMissingWeightVariant, withWeightVariantAvailability } from '@shared/utils/weightVariants'
+import { createImageTo3DWorkflow, IMAGE_TO_3D_IMAGE_NODE, IMAGE_TO_3D_MODEL_NAME, IMAGE_TO_3D_WORKFLOW_ID } from '../imageTo3DWorkflow'
+import { readImageParams, useImageTo3DSetup, useStarterImage } from '../useImageTo3D'
+import { usePanelWorkflow } from '../panelWorkflowStore'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -154,57 +156,73 @@ function WorkflowDropdown({ workflows, value, onChange }: {
 
 type PatchFn = (nodeId: string, patch: Record<string, unknown>) => void
 
-/** The image node params for a file on disk: its path and an inline preview. */
-async function readImageParams(path: string): Promise<{ filePath: string, preview: string }> {
-  const base64 = await window.electron.fs.readFileBase64(path)
-  return { filePath: path, preview: `data:${mimeFromPath(path)};base64,${base64}` }
-}
-
-function ImageParamRow({ nodeId, nodes, onPatch, pasteTarget = false }: {
+function ImageParamRow({ nodeId, nodes, onPatch, pasteTarget = false, starter = false }: {
   nodeId: string
   nodes: FlowNode[]
   onPatch: PatchFn
   /** Takes images pasted with Ctrl+V (only one row of the panel does). */
   pasteTarget?: boolean
+  starter?: boolean
 }) {
   const node     = nodes.find((n) => n.id === nodeId)
   const data     = node?.data as { params: Record<string, unknown> } | undefined
   const preview  = data?.params.preview as string | undefined
+  const fileName = (data?.params.filePath as string | undefined)?.split(/[\\/]/).pop()
   const showToast = useAppStore((state) => state.showToast)
   const loadRequest = useRef(0)
+  const invalidateImage = useCallback(() => { loadRequest.current++ }, [])
+  useLayoutEffect(() => invalidateImage, [invalidateImage])
 
-  const applyImagePath = useCallback(async (path: string | null) => {
+  const loadImage = useCallback(async (
+    choosePath: () => string | null | Promise<string | null>,
+    pathError = 'Unable to load the selected image',
+  ) => {
     const request = ++loadRequest.current
-    if (!path) return
+    let message = pathError
     try {
+      const path = await choosePath()
+      if (!path || request !== loadRequest.current) return
+      message = 'Unable to load the selected image'
       const image = await readImageParams(path)
       if (request !== loadRequest.current) return
       onPatch(nodeId, { params: { ...(data?.params ?? {}), ...image } })
     } catch {
-      if (request === loadRequest.current) showToast('Unable to load the selected image')
+      if (request === loadRequest.current) showToast(message)
     }
   }, [nodeId, data?.params, onPatch, showToast])
 
-  const browse = useCallback(async () => {
-    await applyImagePath(await window.electron.fs.selectImage())
-  }, [applyImagePath])
+  const browse = useCallback(() => {
+    void loadImage(() => window.electron.fs.selectImage(), 'Unable to open the image picker. Try dropping an image.')
+  }, [loadImage])
 
-  // Ctrl+V outside text fields: the clipboard image is saved to the workspace
-  // (the node needs a file path), then loaded like a browsed one.
-  const applyRef = useRef(applyImagePath)
-  applyRef.current = applyImagePath
+  // Pasted images need a workspace path before the image node can use them.
+  const loadRef = useRef(loadImage)
+  loadRef.current = loadImage
   useEffect(() => {
     if (!pasteTarget) return
     const onPaste = (event: ClipboardEvent) => {
       const file = takePastedImage(event)
       if (!file) return
-      saveImageToWorkspace(file, 'pasted-image')
-        .then((path) => applyRef.current(path))
-        .catch((err: unknown) => showToast(err instanceof Error ? err.message : 'Unable to paste the image'))
+      // Saving can fail for an actionable reason (no workspace, disk error): show it.
+      void loadRef.current(() => saveImageToWorkspace(file, 'pasted-image').catch((err: unknown) => {
+        showToast(err instanceof Error ? err.message : 'Unable to paste the image')
+        return null
+      }))
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
   }, [pasteTarget, showToast])
+
+  const pendingImage = useImageHandoff((s) => pasteTarget ? s.pendingPath : null)
+  useEffect(() => {
+    if (!pendingImage) return
+    let active = true
+    // Consume the handoff after the effect survives Strict Mode's setup replay.
+    queueMicrotask(() => {
+      if (active) void loadRef.current(() => useImageHandoff.getState().take())
+    })
+    return () => { active = false }
+  }, [pendingImage])
 
   return (
     <div
@@ -216,8 +234,12 @@ function ImageParamRow({ nodeId, nodes, onPatch, pasteTarget = false }: {
       onDrop={(event) => {
         event.preventDefault()
         const file = event.dataTransfer.files[0]
-        if (!file || !SUPPORTED_IMAGE_TYPES.has(file.type)) return
-        void applyImagePath(window.electron.fs.getPathForFile(file))
+        if (!file || !SUPPORTED_IMAGE_TYPES.has(file.type)) {
+          invalidateImage()
+          showToast('Choose a PNG, JPG or WEBP image.')
+          return
+        }
+        void loadImage(() => window.electron.fs.getPathForFile(file))
       }}
     >
       <div className="flex items-center gap-1.5">
@@ -228,23 +250,26 @@ function ImageParamRow({ nodeId, nodes, onPatch, pasteTarget = false }: {
         <span className="text-[11px] font-medium text-zinc-300">Image</span>
       </div>
       {preview ? (
-        <button onClick={browse} className="relative w-full aspect-square rounded-lg overflow-hidden border border-zinc-700 group">
-          <img src={preview} alt="" className="w-full h-full object-cover" />
+        <button type="button" onClick={browse} aria-label={fileName ? `Change image, ${fileName}` : 'Change image'}
+          className={`relative w-full ${starter ? 'aspect-[4/3] bg-zinc-950' : 'aspect-square'} rounded-lg overflow-hidden border border-zinc-700 group`}>
+          <img src={preview} alt={fileName ?? 'Selected image'} className={`w-full h-full ${starter ? 'object-contain' : 'object-cover'}`} />
           <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-colors flex items-center justify-center">
-            <span className="text-[10px] text-white font-medium opacity-0 group-hover:opacity-100 transition-opacity">Change…</span>
+            <span className="text-[10px] text-white font-medium opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">Change…</span>
           </div>
         </button>
       ) : (
-        <button onClick={browse}
-          className="w-full aspect-square flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-700 hover:border-sky-500/50 hover:bg-sky-500/5 transition-colors">
+        <button type="button" onClick={browse}
+          className={`w-full ${starter ? 'aspect-[4/3]' : 'aspect-square'} flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-700 hover:border-sky-500/50 hover:bg-sky-500/5 transition-colors`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-zinc-600">
             <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
             <polyline points="21 15 16 10 5 21"/>
           </svg>
-          <span className="text-[10px] text-zinc-500">Browse image…</span>
+          <span className="text-xs font-medium text-zinc-300">Choose an image</span>
+          {starter && <span className="text-[11px] text-zinc-400">PNG, JPG or WEBP</span>}
           {pasteTarget && <span className="text-[9px] text-zinc-600">or paste with Ctrl+V</span>}
         </button>
       )}
+      {starter && fileName && <p className="truncate text-[11px] text-zinc-400" title={fileName}>{fileName}</p>}
     </div>
   )
 }
@@ -462,17 +487,25 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
   const { updateNodeData }               = useReactFlow()
   const { navigate }                     = useNavStore()
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isStarter = workflow.id === IMAGE_TO_3D_WORKFLOW_ID
+  const setup = useImageTo3DSetup('generate', isStarter)
+  const [reviewedError, setReviewedError] = useState<string | null>(null)
 
   // Direct patch into controlled nodes state — no React Flow store dependency
   const patchNode = useCallback<PatchFn>((nodeId, patch) => {
     setNodes((nds) => nds.map((n) =>
       n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n,
     ))
-    // Push params live so a paused/looping run uses the latest values on the next node start.
-    if (patch.params) {
-      useWorkflowRunStore.getState().setLiveNodeParams(nodeId, patch.params as Record<string, unknown>)
+    const params = patch.params as Record<string, unknown> | undefined
+    if (!params) return
+    if (isStarter && nodeId === IMAGE_TO_3D_IMAGE_NODE && typeof params.filePath === 'string' && typeof params.preview === 'string') {
+      useStarterImage.setState({ image: { filePath: params.filePath, preview: params.preview } })
     }
-  }, [setNodes])
+    // Push params live so a paused/looping run uses the latest values on the next node start.
+    if (useWorkflowRunStore.getState().activeWorkflowId === workflow.id) {
+      useWorkflowRunStore.getState().setLiveNodeParams(nodeId, params)
+    }
+  }, [isStarter, setNodes, workflow.id])
 
   // ─── Tab sync ──────────────────────────────────────────────────────────────
   const lastSyncedAtRef = useRef<string>(workflow.updatedAt)
@@ -502,6 +535,7 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
   // Debounced save to the store when local state changes (Generate→Workflows)
   // No cleanup return — lets the timer fire even if user navigates away
   useEffect(() => {
+    if (isStarter) return
     if (!didMountRef.current) { didMountRef.current = true; return }
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
@@ -518,16 +552,21 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
 
   const currentMeshUrl = useAppStore((s) => s.currentJob?.outputUrl)
   const showToast = useAppStore((s) => s.showToast)
-  const { runState, run, cancel } = useWorkflowRunStore()
+  const { runState, activeWorkflowId, run, cancel } = useWorkflowRunStore()
   const isRunning = runState.status === 'running' || runState.status === 'paused'
+  const runError = activeWorkflowId === workflow.id && runState.status === 'error'
+    ? runState.error ?? 'An unexpected error interrupted generation.'
+    : null
+  const startHasImage = nodes.some((node) => node.id === IMAGE_TO_3D_IMAGE_NODE &&
+    Boolean((node.data.params as Record<string, unknown> | undefined)?.filePath))
 
   // Update AddToScene node when run completes
   useEffect(() => {
-    if (runState.status !== 'done' || !runState.outputUrl) return
+    if (activeWorkflowId !== workflow.id || runState.status !== 'done' || !runState.outputUrl) return
     const out = nodes.find((n) => n.type === 'outputNode')
     if (out) updateNodeData(out.id, { params: { outputUrl: runState.outputUrl } })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- react to run completion; nodes/updateNodeData read at that point
-  }, [runState.status, runState.outputUrl])
+  }, [activeWorkflowId, workflow.id, runState.status, runState.outputUrl])
 
   const preflightIssues = useMemo(() => {
     const wf: Workflow = { ...workflow, nodes: nodes as WFNode[], edges: edges as WFEdge[] }
@@ -535,6 +574,38 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
   }, [workflow, nodes, edges, allExtensions, currentMeshUrl])
 
   const firstPreflightIssue = preflightIssues[0]?.message ?? null
+  let starterBlocker: { message: string; action?: string; onClick?: () => void; disabled?: boolean } | null = null
+  if (isStarter) {
+    if (setup.installing) {
+      starterBlocker = {
+        message: setup.progress?.step === 'setting_up'
+          ? `Setting up ${IMAGE_TO_3D_MODEL_NAME}…`
+          : `Installing ${IMAGE_TO_3D_MODEL_NAME}…`,
+      }
+    } else if (setup.checking) {
+      starterBlocker = { message: 'Checking model setup…' }
+    } else if (setup.needsRepair) {
+      starterBlocker = {
+        message: setup.repairUnavailable
+          ? 'The model files are incomplete. Open model settings for recovery steps.'
+          : 'The model setup needs attention. Open its settings to repair it.',
+        action: setup.repairUnavailable ? 'Model settings' : 'Repair model',
+        onClick: setup.openModel,
+      }
+    } else if (setup.weightError) {
+      starterBlocker = { message: 'Modly couldn’t check the model setup.', action: 'Check again', onClick: () => { void setup.refreshWeights() } }
+    } else if (!setup.installed) {
+      starterBlocker = {
+        message: `Install ${IMAGE_TO_3D_MODEL_NAME} to generate a 3D model.`,
+        action: 'Install model', onClick: () => { void setup.install() }, disabled: setup.busy,
+      }
+    } else if (!setup.weightsReady) {
+      starterBlocker = { message: 'Download the model weights once to generate a 3D model.', action: 'Get weights', onClick: setup.openModel }
+    } else if (!startHasImage) {
+      starterBlocker = { message: 'Choose a PNG, JPG or WEBP image to generate a 3D model.' }
+    }
+  }
+  const setupMessage = starterBlocker?.message ?? firstPreflightIssue
 
   // Ordered nodes for params list — only those marked showInGenerate
   const sortedNodes = useMemo(
@@ -547,30 +618,18 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
     && (n.data as { showInGenerate?: boolean }).showInGenerate === true,
   )
 
-  // An image handed over by another page (Home) goes into the first image input
-  // shown here, exactly as if it had been browsed in this panel.
+  // Image Studio and clipboard input go to the first pinned image node.
   const pendingImage = useImageHandoff((s) => s.pendingPath)
-  // Ctrl+V goes to the same input.
   const pasteTargetId = paramNodes.find((n) => n.type === 'imageNode')?.id
   useEffect(() => {
-    const path = useImageHandoff.getState().take()
-    if (!path) return
-    const target = paramNodes.find((n) => n.type === 'imageNode')
-    if (!target) {
-      showToast('This workflow has no image input. Pick a workflow with one.')
-      return
-    }
-    readImageParams(path)
-      .then((image) => patchNode(target.id, { params: { ...(target.data.params ?? {}), ...image } }))
-      .catch(() => showToast('Unable to load the selected image'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when an image is handed over; nodes are read at that point
-  }, [pendingImage])
+    if (!pendingImage || pasteTargetId) return
+    useImageHandoff.getState().take()
+    showToast('This workflow has no image input. Pick a workflow with one.')
+  }, [pendingImage, pasteTargetId, showToast])
 
   const handleGenerate = useCallback(() => {
-    if (firstPreflightIssue) {
-      showToast(firstPreflightIssue)
-      return
-    }
+    if (setupMessage || isRunning) return
+    setReviewedError(null)
     // Persist the edited params so they survive remounts and are the values actually used.
     // Drop the pending debounce — this save supersedes it.
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
@@ -580,9 +639,9 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
       edges: edges as WFEdge[],
       updatedAt: new Date().toISOString(),
     }
-    saveAndClaim(wf)
-    run(wf, allExtensions)
-  }, [firstPreflightIssue, nodes, edges, workflow, allExtensions, run, showToast, saveAndClaim])
+    if (!isStarter) saveAndClaim(wf)
+    void run(wf, allExtensions)
+  }, [setupMessage, isRunning, nodes, edges, workflow, isStarter, allExtensions, run, saveAndClaim])
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -593,7 +652,7 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
           const isLast = i === paramNodes.length - 1
           return (
             <div key={node.id}>
-              {node.type === 'imageNode' && <ImageParamRow nodeId={node.id} nodes={nodes} onPatch={patchNode} pasteTarget={node.id === pasteTargetId} />}
+              {node.type === 'imageNode' && <ImageParamRow nodeId={node.id} nodes={nodes} onPatch={patchNode} pasteTarget={node.id === pasteTargetId} starter={isStarter} />}
               {node.type === 'textNode'  && <TextParamRow  nodeId={node.id} nodes={nodes} onPatch={patchNode} />}
               {node.type === 'meshNode'  && <MeshParamRow  nodeId={node.id} nodes={nodes} onPatch={patchNode} />}
               {node.type === 'waitNode'  && <WaitParamRow  nodeId={node.id} />}
@@ -629,24 +688,46 @@ function EmbeddedCanvas({ workflow, allExtensions }: {
 
       {/* Footer */}
       <div className="shrink-0 px-4 pt-3 pb-4 border-t border-zinc-800 flex flex-col gap-2">
-        {firstPreflightIssue && !isRunning && (
-          <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-amber-950/40 border border-amber-800/50">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-amber-300 shrink-0">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-            </svg>
-            <span className="text-[10px] text-amber-300 font-medium">{firstPreflightIssue}</span>
-          </div>
+        {runError && reviewedError !== runError && (
+          <section role="alert" className="rounded-lg border border-red-900/70 bg-red-950/35 px-3 py-2.5">
+            <p className="text-xs font-semibold text-red-200">Generation failed</p>
+            <p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-xs text-red-200/85">{runError}</p>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              {isStarter && (
+                <button type="button" onClick={setup.openModel} className="text-xs font-medium text-red-200 underline underline-offset-2">
+                  Model settings
+                </button>
+              )}
+              <button type="button" onClick={() => setReviewedError(runError)} className="text-xs font-medium text-red-200 underline underline-offset-2">
+                Dismiss
+              </button>
+            </div>
+          </section>
+        )}
+        {isStarter && !setup.installed && (setup.loadError ?? setup.installError) && (
+          <p role="alert" className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-red-900/70 bg-red-950/35 px-3 py-2 text-xs text-red-200">
+            {setup.loadError ?? setup.installError}
+          </p>
+        )}
+        {setupMessage && !isRunning && (
+          <p role="status" className="rounded-lg border border-amber-800/55 bg-amber-950/35 px-2.5 py-2 text-xs text-amber-200">
+            {setupMessage}
+          </p>
         )}
         {isRunning ? (
-          <button onClick={() => cancel()}
-            className="w-full py-2.5 rounded-lg text-sm font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors">
+          <button type="button" onClick={() => void cancel()}
+            className="w-full rounded-lg bg-red-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700">
             Stop
           </button>
+        ) : starterBlocker?.action ? (
+          <button type="button" onClick={starterBlocker.onClick} disabled={starterBlocker.disabled}
+            className="w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-40">
+            {starterBlocker.action}
+          </button>
         ) : (
-          <button onClick={handleGenerate} disabled={Boolean(firstPreflightIssue)}
-            className="w-full py-2.5 rounded-lg text-sm font-semibold bg-accent hover:bg-accent-dark disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors">
-            Generate 3D Model
+          <button type="button" onClick={handleGenerate} disabled={Boolean(setupMessage)}
+            className="w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-40">
+            {runError ? 'Try again' : 'Generate 3D Model'}
           </button>
         )}
       </div>
@@ -660,8 +741,27 @@ export default function WorkflowPanel() {
   const { workflows, load, activeId } = useWorkflowsStore()
   const { modelExtensions, processExtensions } = useExtensionsStore()
   const loadExtensions         = useExtensionsStore((s) => s.loadExtensions)
-  const { navigate }           = useNavStore()
-  const [selectedId, setSelectedId] = useState<string | null>(activeId)
+  const { navigate, params, clearParams } = useNavStore()
+  const requestedWorkflow = params?.workflow
+  // null follows the default: the editor's active workflow, else the starter.
+  const [picked, setSelectedId] = useState<string | null>(requestedWorkflow ?? null)
+  // The default depends on saved workflows, so wait for them before mounting a
+  // canvas (which could otherwise take an image handed over from Image Studio).
+  const [workflowsReady, setWorkflowsReady] = useState(() => Boolean(requestedWorkflow) || activeId !== null)
+  const starterWorkflow = useMemo(() => createImageTo3DWorkflow(useStarterImage.getState().image), [])
+  const choices = useMemo(() => [starterWorkflow, ...workflows], [starterWorkflow, workflows])
+  const workflow = choices.find((w) => w.id === (picked ?? activeId)) ?? starterWorkflow
+  const selectedId = workflow.id
+  // The starter is rebuilt from the latest starter image only when it is selected.
+  const canvasWorkflow = useMemo(
+    () => workflow.id === IMAGE_TO_3D_WORKFLOW_ID ? createImageTo3DWorkflow(useStarterImage.getState().image) : workflow,
+    [workflow],
+  )
+
+  useEffect(() => {
+    usePanelWorkflow.setState({ id: selectedId })
+  }, [selectedId])
+  useEffect(() => () => usePanelWorkflow.setState({ id: null }), [])
 
   const allExtensions = useMemo(
     () => buildAllWorkflowExtensions(modelExtensions, processExtensions),
@@ -669,19 +769,13 @@ export default function WorkflowPanel() {
   )
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount
-  useEffect(() => { load(); loadExtensions() }, [])
-
-  // Sync when navigated here from the workflow editor (activeId set externally)
-  useEffect(() => {
-    if (activeId) setSelectedId(activeId)
-  }, [activeId])
+  useEffect(() => { void load().finally(() => setWorkflowsReady(true)); loadExtensions() }, [])
 
   useEffect(() => {
-    if (!selectedId && workflows.length > 0) setSelectedId(workflows[0].id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- default selection reacts to workflows list only
-  }, [workflows])
-
-  const workflow = workflows.find((w) => w.id === selectedId) ?? null
+    if (!requestedWorkflow) return
+    setSelectedId(requestedWorkflow)
+    clearParams()
+  }, [requestedWorkflow, clearParams])
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -691,11 +785,11 @@ export default function WorkflowPanel() {
         <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Workflow</h2>
         <div className="flex items-center gap-2">
           <div className="flex-1 min-w-0">
-            <WorkflowDropdown workflows={workflows} value={selectedId} onChange={setSelectedId} />
+            <WorkflowDropdown workflows={choices} value={selectedId} onChange={setSelectedId} />
           </div>
-          {selectedId && (
+          {selectedId !== IMAGE_TO_3D_WORKFLOW_ID && (
             <button
-              onClick={() => { useWorkflowsStore.getState().setActive(selectedId!); navigate('workflows') }}
+              onClick={() => { useWorkflowsStore.getState().setActive(selectedId); navigate('workflows') }}
               title="Edit workflow"
               className="shrink-0 p-1.5 rounded-lg border border-zinc-700 bg-zinc-800/60 text-zinc-400
                          hover:text-zinc-100 hover:bg-zinc-700 hover:border-zinc-600 transition-colors"
@@ -709,21 +803,10 @@ export default function WorkflowPanel() {
         </div>
       </div>
 
-      {/* Canvas or empty state */}
-      {workflow ? (
+      {workflowsReady && (
         <ReactFlowProvider>
-          <EmbeddedCanvas
-            key={workflow.id}
-            workflow={workflow}
-            allExtensions={allExtensions}
-          />
+          <EmbeddedCanvas key={workflow.id} workflow={canvasWorkflow} allExtensions={allExtensions} />
         </ReactFlowProvider>
-      ) : (
-        <div className="flex-1 flex items-center justify-center px-6">
-          <p className="text-xs text-zinc-600 text-center leading-relaxed">
-            No workflows yet.<br/>Create one in the Workflows tab.
-          </p>
-        </div>
       )}
     </div>
   )

@@ -12,6 +12,7 @@ test('preload exposes scoped workspace library list/read/open methods', async ()
     },
     send: () => undefined,
     on: () => undefined,
+    removeListener: () => undefined,
     removeAllListeners: () => undefined,
   }, { setZoomFactor: () => undefined }, { getPathForFile: () => '' })
 
@@ -53,6 +54,7 @@ test('preload exposes workspace thumbnail status/save methods', async () => {
     },
     send: () => undefined,
     on: () => undefined,
+    removeListener: () => undefined,
     removeAllListeners: () => undefined,
   }, { setZoomFactor: () => undefined }, { getPathForFile: () => '' })
   const image = new Uint8Array([1, 2, 3])
@@ -77,6 +79,7 @@ test('preload resolves dropped file paths through Electron webUtils', () => {
     },
     send: (...args: unknown[]) => { sent.push(args) },
     on: () => undefined,
+    removeListener: () => undefined,
     removeAllListeners: () => undefined,
   }, { setZoomFactor: () => undefined }, {
     getPathForFile: (file) => {
@@ -100,6 +103,7 @@ test('preload grants nothing when a file has no path on disk', () => {
     invoke: async () => null,
     send: (...args: unknown[]) => { sent.push(args) },
     on: () => undefined,
+    removeListener: () => undefined,
     removeAllListeners: () => undefined,
   }, { setZoomFactor: () => undefined }, { getPathForFile: () => '' })
 
