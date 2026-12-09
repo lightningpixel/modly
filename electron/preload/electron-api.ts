@@ -17,6 +17,7 @@ export interface IpcRendererLike {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
   send(channel: string, ...args: unknown[]): void
   on(channel: string, listener: (...args: unknown[]) => void): void
+  removeListener(channel: string, listener: (...args: unknown[]) => void): void
   removeAllListeners(channel: string): void
 }
 
@@ -215,7 +216,12 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
         }))
       },
       offProgress:    () => ipcRenderer.removeAllListeners('model:downloadProgress'),
-      onWeightsChanged: (cb: () => void) => ipcRenderer.on('model:weightsChanged', cb),
+      // Returns an unsubscribe for this callback only; offWeightsChanged drops every listener.
+      onWeightsChanged: (cb: () => void) => {
+        const listener = () => cb()
+        ipcRenderer.on('model:weightsChanged', listener)
+        return () => { ipcRenderer.removeListener('model:weightsChanged', listener) }
+      },
       offWeightsChanged: () => ipcRenderer.removeAllListeners('model:weightsChanged'),
     },
 

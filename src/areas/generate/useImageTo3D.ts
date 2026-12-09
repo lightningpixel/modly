@@ -76,10 +76,10 @@ export function useImageTo3DSetup(origin: 'home' | 'generate', enabled = true) {
   useEffect(() => {
     if (!enabled || !hasModelNode) return
     void refreshWeights()
-    window.electron.model.onWeightsChanged(refreshWeights)
+    const unsubscribe = window.electron.model.onWeightsChanged(refreshWeights)
     return () => {
       invalidateWeightCheck()
-      window.electron.model.offWeightsChanged()
+      unsubscribe()
     }
   }, [enabled, hasModelNode, refreshWeights, invalidateWeightCheck])
 

@@ -21,6 +21,7 @@ import { FloatInput, IntInput, PickerIcon } from '@shared/components/ui'
 import { isMissingWeightVariant, withWeightVariantAvailability } from '@shared/utils/weightVariants'
 import { createImageTo3DWorkflow, IMAGE_TO_3D_IMAGE_NODE, IMAGE_TO_3D_MODEL_NAME, IMAGE_TO_3D_WORKFLOW_ID } from '../imageTo3DWorkflow'
 import { readImageParams, useImageTo3DSetup, useStarterImage } from '../useImageTo3D'
+import { usePanelWorkflow } from '../panelWorkflowStore'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -201,11 +202,16 @@ function ImageParamRow({ nodeId, nodes, onPatch, pasteTarget = false, starter = 
     if (!pasteTarget) return
     const onPaste = (event: ClipboardEvent) => {
       const file = takePastedImage(event)
-      if (file) void loadRef.current(() => saveImageToWorkspace(file, 'pasted-image'), 'Unable to paste the image')
+      if (!file) return
+      // Saving can fail for an actionable reason (no workspace, disk error): show it.
+      void loadRef.current(() => saveImageToWorkspace(file, 'pasted-image').catch((err: unknown) => {
+        showToast(err instanceof Error ? err.message : 'Unable to paste the image')
+        return null
+      }))
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [pasteTarget])
+  }, [pasteTarget, showToast])
 
   const pendingImage = useImageHandoff((s) => pasteTarget ? s.pendingPath : null)
   useEffect(() => {
@@ -737,11 +743,25 @@ export default function WorkflowPanel() {
   const loadExtensions         = useExtensionsStore((s) => s.loadExtensions)
   const { navigate, params, clearParams } = useNavStore()
   const requestedWorkflow = params?.workflow
-  const [selected, setSelectedId] = useState(requestedWorkflow ?? activeId ?? IMAGE_TO_3D_WORKFLOW_ID)
+  // null follows the default: the editor's active workflow, else the starter.
+  const [picked, setSelectedId] = useState<string | null>(requestedWorkflow ?? null)
+  // The default depends on saved workflows, so wait for them before mounting a
+  // canvas (which could otherwise take an image handed over from Image Studio).
+  const [workflowsReady, setWorkflowsReady] = useState(() => Boolean(requestedWorkflow) || activeId !== null)
   const starterWorkflow = useMemo(() => createImageTo3DWorkflow(useStarterImage.getState().image), [])
   const choices = useMemo(() => [starterWorkflow, ...workflows], [starterWorkflow, workflows])
-  const workflow = choices.find((w) => w.id === selected) ?? starterWorkflow
+  const workflow = choices.find((w) => w.id === (picked ?? activeId)) ?? starterWorkflow
   const selectedId = workflow.id
+  // The starter is rebuilt from the latest starter image only when it is selected.
+  const canvasWorkflow = useMemo(
+    () => workflow.id === IMAGE_TO_3D_WORKFLOW_ID ? createImageTo3DWorkflow(useStarterImage.getState().image) : workflow,
+    [workflow],
+  )
+
+  useEffect(() => {
+    usePanelWorkflow.setState({ id: selectedId })
+  }, [selectedId])
+  useEffect(() => () => usePanelWorkflow.setState({ id: null }), [])
 
   const allExtensions = useMemo(
     () => buildAllWorkflowExtensions(modelExtensions, processExtensions),
@@ -749,7 +769,7 @@ export default function WorkflowPanel() {
   )
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount
-  useEffect(() => { load(); loadExtensions() }, [])
+  useEffect(() => { void load().finally(() => setWorkflowsReady(true)); loadExtensions() }, [])
 
   useEffect(() => {
     if (!requestedWorkflow) return
@@ -783,13 +803,11 @@ export default function WorkflowPanel() {
         </div>
       </div>
 
-      <ReactFlowProvider>
-        <EmbeddedCanvas
-          key={workflow.id}
-          workflow={workflow.id === IMAGE_TO_3D_WORKFLOW_ID ? createImageTo3DWorkflow(useStarterImage.getState().image) : workflow}
-          allExtensions={allExtensions}
-        />
-      </ReactFlowProvider>
+      {workflowsReady && (
+        <ReactFlowProvider>
+          <EmbeddedCanvas key={workflow.id} workflow={canvasWorkflow} allExtensions={allExtensions} />
+        </ReactFlowProvider>
+      )}
     </div>
   )
 }

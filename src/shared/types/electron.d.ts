@@ -291,7 +291,8 @@ declare global {
           cancelled?: boolean
         }) => void) => void
         offProgress:    () => void
-        onWeightsChanged: (cb: () => void) => void
+        /** Returns an unsubscribe that removes only this callback. */
+        onWeightsChanged: (cb: () => void) => () => void
         offWeightsChanged: () => void
       }
       app: {

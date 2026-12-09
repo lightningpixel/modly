@@ -132,6 +132,13 @@ export default function ModelsPage(): JSX.Element {
     setInstalledNodeIds(ids)
     setLocalDataIds(localIds)
     setSharedGroupStates(sharedStates)
+    // Weights installed by another path (agent, manual copy) clear a stale failure.
+    setDownloadErrors((prev) => {
+      if (!ids.some((id) => id in prev)) return prev
+      const next = { ...prev }
+      for (const id of ids) delete next[id]
+      return next
+    })
     await useExtensionsStore.getState().refreshInstalledWeightVariants()
   }
 
@@ -139,16 +146,19 @@ export default function ModelsPage(): JSX.Element {
     loadExtensions().then(async () => {
       const exts = useExtensionsStore.getState().modelExtensions
       const active = await window.electron.model.activeDownloads()
-      if (active.length > 0) {
-        setDownloading((prev) => {
-          const next = { ...prev }
-          for (const { modelId, ...progress } of active) if (!next[modelId]) next[modelId] = progress
-          return next
-        })
-      }
+      // Downloads may have finished or been cancelled while this page was closed:
+      // keep only what main still runs, paused ones, and requests made from here.
+      setDownloading((prev) => {
+        const next: DownloadMap = {}
+        for (const [id, progress] of Object.entries(prev)) {
+          if (progress.paused || weightRequests.has(id)) next[id] = progress
+        }
+        for (const { modelId, ...progress } of active) next[modelId] = { ...prev[modelId], ...progress }
+        return next
+      })
       refreshInstalledIds(exts)
     })
-    window.electron.model.onWeightsChanged(() => {
+    const offWeightsChanged = window.electron.model.onWeightsChanged(() => {
       void refreshInstalledIds(useExtensionsStore.getState().modelExtensions)
     })
     window.electron.model.onProgress(({ modelId: id, variantId, percent, file, fileIndex, totalFiles, status, bytesDownloaded, totalBytes, stalledSeconds, paused, cancelled }) => {
@@ -183,7 +193,7 @@ export default function ModelsPage(): JSX.Element {
     })
     return () => {
       window.electron.model.offProgress()
-      window.electron.model.offWeightsChanged()
+      offWeightsChanged()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- register the progress listener once on mount
   }, [])
@@ -244,7 +254,8 @@ export default function ModelsPage(): JSX.Element {
       const nodes = new Map(ext.nodes.filter(nodeHasManagedWeights).map((node) => [`${ext.id}/${node.id}`, node]))
       await installModelQueue(
         nodes.keys(),
-        (id) => window.electron.model.isDownloaded(id),
+        // A node already downloading from its own row is skipped, not treated as a failure.
+        async (id) => weightRequests.has(id) || await window.electron.model.isDownloaded(id),
         (id) => handleInstallNode(nodes.get(id)!, id),
       )
     } finally {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGeneration } from '@shared/hooks/useGeneration'
+import { usePanelWorkflow } from '../panelWorkflowStore'
 
 function formatElapsed(seconds: number): string {
   const m = Math.floor(seconds / 60)
@@ -56,10 +57,13 @@ export default function GenerationHUD(): JSX.Element | null {
     copyTimeout.current = setTimeout(() => setCopied(false), 2000)
   }
 
+  const panelWorkflowId = usePanelWorkflow((s) => s.id)
   const status = currentJob?.status
   const isActive = status === 'uploading' || status === 'generating'
-  // The workflow panel offers retry using the same image and workflow.
-  const isVisible = isActive || (status === 'error' && !currentJob?.workflowId)
+  // The workflow panel shows its own workflow's error with a retry; any other
+  // run (editor, agent, another workflow) still reports its failure here.
+  const errorShownByPanel = Boolean(currentJob?.workflowId) && currentJob?.workflowId === panelWorkflowId
+  const isVisible = isActive || (status === 'error' && !errorShownByPanel)
 
   // Elapsed timer — based on currentJob.createdAt so it survives navigation
   useEffect(() => {
