@@ -44,8 +44,9 @@ async def update_paths(body: PathsUpdate):
 @router.post("/hf-token")
 async def update_hf_token(body: TokenUpdate):
     """
-    Update the HuggingFace token in this process's environment so that
-    extension subprocesses spawned after this call inherit the new token.
+    Update the HuggingFace token in this process's environment for host-side
+    model downloads. Extension worker subprocesses strip HF token variables
+    and do not inherit it.
     """
     if body.token:
         os.environ["HUGGING_FACE_HUB_TOKEN"] = body.token

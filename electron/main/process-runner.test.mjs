@@ -120,3 +120,58 @@ test('unchanged arguments keep reusing the same warm runner', async () => {
     terminateAllProcessRunners()
   }
 })
+
+test('JS and Python process runners strip HF token env vars from process.env', async () => {
+  const { getProcessRunner, getPythonProcessRunner, terminateAllProcessRunners } = loadModule()
+  const root = mkdtempSync(join(tmpdir(), 'modly-runner-env-'))
+  const jsDir = join(root, 'js-env')
+  const pyDir = join(root, 'py-env')
+  mkdirSync(jsDir, { recursive: true })
+  mkdirSync(pyDir, { recursive: true })
+
+  writeFileSync(join(jsDir, 'processor.js'), [
+    'module.exports = async () => ({',
+    '  text: JSON.stringify({',
+    '    hf: process.env.HF_TOKEN ?? null,',
+    '    hub: process.env.HUGGING_FACE_HUB_TOKEN ?? null,',
+    '    legacy: process.env.HUGGINGFACE_HUB_TOKEN ?? null,',
+    '  }),',
+    '})',
+    '',
+  ].join('\n'))
+
+  writeFileSync(join(pyDir, 'processor.cjs'), [
+    "process.stdin.resume()",
+    "process.stdin.on('end', () => {",
+    '  const text = JSON.stringify({',
+    '    hf: process.env.HF_TOKEN ?? null,',
+    '    hub: process.env.HUGGING_FACE_HUB_TOKEN ?? null,',
+    '    legacy: process.env.HUGGINGFACE_HUB_TOKEN ?? null,',
+    '  })',
+    "  process.stdout.write(JSON.stringify({ type: 'done', result: { text } }) + '\\n')",
+    '})',
+    '',
+  ].join('\n'))
+
+  const prev = {
+    HF_TOKEN: process.env.HF_TOKEN,
+    HUGGING_FACE_HUB_TOKEN: process.env.HUGGING_FACE_HUB_TOKEN,
+    HUGGINGFACE_HUB_TOKEN: process.env.HUGGINGFACE_HUB_TOKEN,
+  }
+  process.env.HF_TOKEN = 'hf_secret'
+  process.env.HUGGING_FACE_HUB_TOKEN = 'hf_hub_secret'
+  process.env.HUGGINGFACE_HUB_TOKEN = 'hf_legacy_secret'
+  try {
+    const jsRes = await getProcessRunner('js-env', jsDir, 'processor.js', root, root).run({}, {})
+    assert.deepEqual(JSON.parse(jsRes.text), { hf: null, hub: null, legacy: null })
+
+    const pyRes = await getPythonProcessRunner('py-env', process.execPath, pyDir, 'processor.cjs', root, root).run({}, {})
+    assert.deepEqual(JSON.parse(pyRes.text), { hf: null, hub: null, legacy: null })
+  } finally {
+    terminateAllProcessRunners()
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})

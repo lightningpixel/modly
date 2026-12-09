@@ -47,7 +47,7 @@ import {
   validateStorageLocation, type StorageKind,
 } from './storage-directory-guard'
 import { checkSetupNeeded, markSetupDone, runFullSetup, getVenvPythonExe, ensureSslPatch } from './python-setup'
-import { extensionChildEnv } from './child-env'
+import { extensionChildEnv, stripHfTokens } from './child-env'
 import { logger } from './logger'
 import { getProcessRunner, getPythonProcessRunner, getExtPythonExe, terminateProcessRunner, terminateAllProcessRunners } from './process-runner'
 import { getBuiltinExtensionsDir } from './builtin-sync'
@@ -1755,6 +1755,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
               const child = spawn(npm, ['install', '--omit=dev', '--no-audit', '--no-fund', '--ignore-scripts=false'], {
                 cwd:   destDir,
                 stdio: 'pipe',
+                env:   stripHfTokens(process.env),
               })
               let buf = ''
               const onData = (chunk: Buffer) => {

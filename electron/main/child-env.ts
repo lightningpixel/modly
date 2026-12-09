@@ -8,6 +8,11 @@ const PYTHON_REDIRECT_VARS = [
   'VIRTUAL_ENV', 'CONDA_PREFIX',
 ]
 
+/** Hugging Face credential vars that third-party extension code must not inherit. */
+const HF_TOKEN_VARS = [
+  'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'HUGGINGFACE_HUB_TOKEN',
+]
+
 /**
  * Search-path vars an AppImage launcher points into its own mount. Python and
  * the compilers pip runs would load the AppImage's bundled libraries instead of
@@ -34,14 +39,22 @@ export function pythonChildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return clean
 }
 
+/** The env without Hugging Face credentials, for third-party extension code. */
+export function stripHfTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = { ...env }
+  for (const name of HF_TOKEN_VARS) delete clean[name]
+  return clean
+}
+
 /**
- * pythonChildEnv, plus no path entries into the AppImage mount. Only for
- * extension setup, which runs the stable Python copy, pip and system compilers.
- * Not for the API or process extensions: they relaunch the Electron binary that
- * lives inside the mount (MODLY_NODE_EXECUTABLE) and may need its libraries.
+ * pythonChildEnv without HF credentials or path entries into the AppImage
+ * mount. Only for extension setup, which runs the stable Python copy, pip and
+ * system compilers. Not for the API or process extensions: they relaunch the
+ * Electron binary that lives inside the mount (MODLY_NODE_EXECUTABLE) and may
+ * need its libraries.
  */
 export function extensionChildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const clean = pythonChildEnv(env)
+  const clean = stripHfTokens(pythonChildEnv(env))
   // APPDIR is set by the AppImage runtime to its mount (/tmp/.mount_Modly-XXXX).
   const appDir = env.APPDIR
   if (!appDir) return clean
