@@ -42,6 +42,12 @@ export interface ImageOpActivity {
   label: string
 }
 
+/** One-click request from the image checks banner to execute an op with defaults. */
+export interface ImageOpFixRequest {
+  id: number
+  opId: string
+}
+
 interface ToolbarProps {
   entries: StudioImage[]
   selected: StudioImage
@@ -54,6 +60,11 @@ interface ToolbarProps {
   optionsSlot: HTMLElement | null
   /** A layer over the canvas image, for a tool that draws on it (crop). */
   overlaySlot: HTMLElement | null
+  /** Notified whenever the list of backend image op ids loads or changes. */
+  onOpsChange?: (opIds: string[]) => void
+  /** Pending one-click run request for a specific op id. */
+  fixRequest?: ImageOpFixRequest | null
+  onFixHandled?: () => void
 }
 
 const BUTTON_CLASS =
@@ -72,7 +83,7 @@ function Spinner({ size = 14 }: { size?: number }): JSX.Element {
 
 /** One icon per op in the header; hidden when the backend is unreachable or serves no image ops. */
 export default function ImageOpsToolbar(props: ToolbarProps): JSX.Element | null {
-  const { activeTool, onActiveToolChange } = props
+  const { activeTool, onActiveToolChange, onOpsChange } = props
   const apiUrl = useAppStore((s) => s.apiUrl)
   const [ops, setOps] = useState<ImageOpDescriptor[]>([])
   const [runningOp, setRunningOp] = useState<string | null>(null)
@@ -86,6 +97,10 @@ export default function ImageOpsToolbar(props: ToolbarProps): JSX.Element | null
       .catch(() => { if (!cancelled) setOps([]) })
     return () => { cancelled = true }
   }, [apiUrl])
+
+  useEffect(() => {
+    onOpsChange?.(ops.map((op) => op.id))
+  }, [ops, onOpsChange])
 
   // The active op left the list (backend reloaded or unreachable): close it.
   useEffect(() => {
@@ -133,7 +148,20 @@ function ImageOpControl(props: ToolbarProps & {
   /** Another op is running. */
   blocked: boolean
 }): JSX.Element {
-  const { op, lock, blocked, entries, selected, onResult, onActivity, activeTool, onActiveToolChange, optionsSlot } = props
+  const {
+    op,
+    lock,
+    blocked,
+    entries,
+    selected,
+    onResult,
+    onActivity,
+    activeTool,
+    onActiveToolChange,
+    optionsSlot,
+    fixRequest,
+    onFixHandled,
+  } = props
   const showError = useAppStore((s) => s.showError)
   const showToast = useAppStore((s) => s.showToast)
   const [params, setParams] = useState<Record<string, unknown>>(() => defaultParamValues(op.params_schema))
@@ -215,6 +243,18 @@ function ImageOpControl(props: ToolbarProps & {
     if (ready.current || await checkSetup()) return run(target)
     return false
   }
+
+  // Handle one-click fix requests dispatched from ImageChecksBanner.
+  const handledFixId = useRef<number | null>(null)
+  const fixHandlers = useRef({ start, onActiveToolChange, onFixHandled })
+  fixHandlers.current = { start, onActiveToolChange, onFixHandled }
+  useEffect(() => {
+    if (!fixRequest || fixRequest.opId !== op.id || handledFixId.current === fixRequest.id) return
+    handledFixId.current = fixRequest.id
+    fixHandlers.current.onFixHandled?.()
+    if (op.requirements.length > 0) fixHandlers.current.onActiveToolChange(op.id)
+    void fixHandlers.current.start()
+  }, [fixRequest, op.id, op.requirements.length])
 
   async function download() {
     setCard((c) => startInstall(c))
