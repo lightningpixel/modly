@@ -23,6 +23,8 @@ import {
 } from './imageOps'
 import { ImageOpIcon } from './imageOpIcons'
 import CropTool, { type CropEdges } from './CropTool'
+import MaskBrushTool from './MaskBrushTool'
+import { resolveMaskOriginal } from './maskBrush'
 import { ImageOpNotReadyError, getImageOpStatus, listImageOps, prepareImageOp, runImageOpOnFile } from './imageOpsApi'
 
 // Image operations served by the backend (GET /image/ops: background removal,
@@ -208,9 +210,13 @@ function ImageOpControl(props: ToolbarProps & {
    * it did not run, failed, or now waits for the one-time download (the run
    * then happens, with the same params, once the download is done).
    */
-  async function start(override?: Record<string, unknown>): Promise<boolean> {
+  async function start(override?: Record<string, unknown>, inputOverride?: StudioImage): Promise<boolean> {
     if (running || card.phase === 'installing' || card.phase === 'checking') return false
-    const target: RunTarget = { input: runInputFor(entries, selected, op.id), selectedId: selected.id, params: override }
+    const target: RunTarget = {
+      input: inputOverride ?? runInputFor(entries, selected, op.id),
+      selectedId: selected.id,
+      params: override,
+    }
     pending.current = target
     if (ready.current || await checkSetup()) return run(target)
     return false
@@ -266,13 +272,23 @@ function ImageOpControl(props: ToolbarProps & {
     </>
   )
 
-  // Crop is the one op with its own UI: a frame on the image, and its own options.
+  // Crop and mask brush have interactive canvas UIs instead of generic sliders.
   const isCrop = op.id === 'crop'
+  const isEditMask = op.id === 'edit_mask'
   /** What the crop frame is drawn on: the image the run will read. */
   const cropInput = active && isCrop ? runInputFor(entries, selected, op.id) : null
+  /** Original unmasked image whose RGB pixels are restored when painting "keep". */
+  const maskOriginal = active && isEditMask ? resolveMaskOriginal(entries, selected) : null
 
   async function applyCrop(edges: CropEdges): Promise<boolean> {
     const added = await start({ ...edges })
+    if (added) onActiveToolChange(null)
+    return added
+  }
+
+  async function applyEditedMask(maskBase64: string): Promise<boolean> {
+    if (!maskOriginal) return false
+    const added = await start({ mask_base64: maskBase64 }, maskOriginal)
     if (added) onActiveToolChange(null)
     return added
   }
@@ -290,9 +306,15 @@ function ImageOpControl(props: ToolbarProps & {
           running={running} busy={busy} onApply={applyCrop} onCancel={() => onActiveToolChange(null)} />
       )}
 
+      {maskOriginal && (
+        <MaskBrushTool key={`${maskOriginal.id}:${selected.id}`} original={maskOriginal} selected={selected}
+          optionsSlot={optionsSlot} overlaySlot={props.overlaySlot}
+          running={running} busy={busy} onApply={applyEditedMask} onCancel={() => onActiveToolChange(null)} />
+      )}
+
       {active && optionsSlot && createPortal(
         <>
-          {!isCrop && genericOptions}
+          {!isCrop && !isEditMask && genericOptions}
           {card.phase !== 'hidden' && card.phase !== 'checking' && (
             <SetupCardView
               card={card}
