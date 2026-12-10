@@ -4,6 +4,7 @@ from .agent_format import format_fixes, format_inspection, format_preset, format
 from .inspection import inspect_mesh, suggest_fixes
 from .operations import decimate_mesh, repair_mesh, smooth_mesh
 from .presets import prepare_for_game, prepare_for_printing, prepare_for_web
+from .print_orient import DEFAULT_OVERHANG_ANGLE_DEG, auto_orient_print, lay_flat_on_face
 from .repair import auto_repair_mesh
 from .transforms import auto_orient, drop_to_ground, normalize_scale, recenter, set_real_scale
 from .types import AgentTool, MeshOp
@@ -120,6 +121,53 @@ INSPECT_PARAMS = (
         "tooltip": (
             "Detect intersecting faces. The slowest check on very dense meshes."
         ),
+    },
+)
+
+
+LAY_FLAT_ON_FACE_PARAMS = (
+    {
+        "id": "normal_x",
+        "label": "Normal X",
+        "type": "float",
+        "default": 0.0,
+        "min": -1.0,
+        "max": 1.0,
+        "step": 0.01,
+        "tooltip": "X component of the chosen face normal to place flat against the build plate.",
+    },
+    {
+        "id": "normal_y",
+        "label": "Normal Y",
+        "type": "float",
+        "default": -1.0,
+        "min": -1.0,
+        "max": 1.0,
+        "step": 0.01,
+        "tooltip": "Y component of the chosen face normal to place flat against the build plate.",
+    },
+    {
+        "id": "normal_z",
+        "label": "Normal Z",
+        "type": "float",
+        "default": 0.0,
+        "min": -1.0,
+        "max": 1.0,
+        "step": 0.01,
+        "tooltip": "Z component of the chosen face normal to place flat against the build plate.",
+    },
+)
+
+AUTO_ORIENT_PRINT_PARAMS = (
+    {
+        "id": "overhang_angle_deg",
+        "label": "Overhang Angle (°)",
+        "type": "float",
+        "default": DEFAULT_OVERHANG_ANGLE_DEG,
+        "min": 15.0,
+        "max": 80.0,
+        "step": 5.0,
+        "tooltip": "Overhang threshold from vertical used when balancing base area against overhangs.",
     },
 )
 
@@ -390,6 +438,29 @@ BUILTIN_MESH_OPS = (
         params_schema=(),
         fn=auto_orient,
         category="transform",
+    ),
+    MeshOp(
+        id="lay_flat_on_face",
+        label="Lay Flat on Face",
+        params_schema=LAY_FLAT_ON_FACE_PARAMS,
+        fn=lay_flat_on_face,
+        category="transform",
+    ),
+    MeshOp(
+        id="auto_orient_print",
+        label="Auto-Orient for Printing",
+        params_schema=AUTO_ORIENT_PRINT_PARAMS,
+        fn=auto_orient_print,
+        category="transform",
+        agent=AgentTool(
+            description=(
+                "Orient a mesh for 3D printing by picking the resting pose with the best "
+                "base-contact area vs overhang trade-off, then drop it onto the build plate."
+            ),
+            params={
+                "overhang_angle_deg": "Overhang threshold from vertical in degrees (default 45).",
+            },
+        ),
     ),
     MeshOp(
         id="normalize_scale",
