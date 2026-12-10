@@ -56,7 +56,7 @@ def make_op(requirements=(), fn=None) -> ImageOp:
 class ImageOpsRegistryTests(unittest.TestCase):
     def test_builtin_metadata_is_serializable(self) -> None:
         described = image_ops_registry.describe()
-        self.assertEqual([d["id"] for d in described], ["crop", "remove_background", "auto_frame"])
+        self.assertEqual([d["id"] for d in described], ["crop", "remove_background", "auto_frame", "prepare_for_3d"])
         op = described[1]
         self.assertEqual(op["label"], "Remove background")
         self.assertEqual(
@@ -121,6 +121,30 @@ class ImageOpsRegistryTests(unittest.TestCase):
                 registry.run("example", image, {}, ImageOpContext(Path(tmp)))
         self.assertEqual(caught.exception.missing, ["model"])
         self.assertEqual(calls, [])
+
+    def test_conditional_requirements_follow_params(self) -> None:
+        req = FakeRequirement("model", False)
+        op = ImageOp(
+            id="conditional",
+            label="Conditional",
+            params_schema=SCHEMA,
+            fn=lambda path, params, ctx: ImageOpResult(path=path, details={"flag": params["flag"]}),
+            requirements=(req,),
+            requirements_needed=lambda params: (req,) if params.get("flag") else (),
+        )
+        registry = ImageOpsRegistry([op])
+        self.assertEqual(op.missing(), ["model"])
+        self.assertEqual(op.missing({"flag": False}), [])
+        self.assertEqual(op.missing({"flag": True}), ["model"])
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "a.png"
+            image.write_bytes(b"x")
+            # Default flag=False skips the missing requirement.
+            result = registry.run("conditional", image, {}, ImageOpContext(Path(tmp)))
+            self.assertEqual(result.details, {"flag": False})
+            # Explicit flag=True enforces it.
+            with self.assertRaises(ImageOpNotReadyError):
+                registry.run("conditional", image, {"flag": True}, ImageOpContext(Path(tmp)))
 
     def test_run_passes_resolved_params(self) -> None:
         registry = ImageOpsRegistry([make_op([FakeRequirement("model", True)])])
