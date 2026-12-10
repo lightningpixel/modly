@@ -5,6 +5,7 @@ import type { RunRecord } from '../../shared/types/runs'
 import type { LiveWorkflowRun } from '../workflows/workflowRunRecord'
 import {
   buildQueueSections,
+  findQueueRow,
   formatDuration,
   formatStepLabel,
   inputImagePath,
@@ -12,6 +13,7 @@ import {
   runDisplayName,
   runElapsedSeconds,
   runOpenTarget,
+  shouldExpandQueueRow,
 } from './queueModel'
 
 function record(id: string, overrides: Partial<RunRecord> = {}): RunRecord {
@@ -144,4 +146,29 @@ test('open targets: finished workspace meshes only', () => {
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/voice.wav' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Scenes/s/scene.json' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/a.obj' }).openable, false)
+})
+
+test('findQueueRow locates runs across all sections and expands only workflows', () => {
+  const sections = buildQueueSections(null, [
+    record('run-live', { kind: 'workflow', status: 'running', workflow_name: 'Scene build' }),
+    record('run-queued', { kind: 'generation', status: 'pending', model_id: 'sf3d' }),
+    record('run-done', { kind: 'generation', status: 'done', model_id: 'sf3d' }),
+    record('run-wf-err', { kind: 'workflow', status: 'error', workflow_name: 'Bake' }),
+  ])
+
+  const wfLive = findQueueRow(sections, 'run-live')
+  const genQueued = findQueueRow(sections, 'run-queued')
+  const genDone = findQueueRow(sections, 'run-done')
+  const wfErr = findQueueRow(sections, 'run-wf-err')
+
+  assert.equal(wfLive?.id, 'run-live')
+  assert.equal(genQueued?.id, 'run-queued')
+  assert.equal(genDone?.id, 'run-done')
+  assert.equal(wfErr?.id, 'run-wf-err')
+  assert.equal(findQueueRow(sections, 'missing'), null)
+
+  assert.equal(shouldExpandQueueRow(wfLive!), true)
+  assert.equal(shouldExpandQueueRow(wfErr!), true)
+  assert.equal(shouldExpandQueueRow(genQueued!), false)
+  assert.equal(shouldExpandQueueRow(genDone!), false)
 })
