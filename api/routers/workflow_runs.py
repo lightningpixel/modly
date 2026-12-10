@@ -17,7 +17,16 @@ from routers.generation import (
     sanitize_collection,
 )
 from schemas.generation import JobStatus
-from schemas.runs import RunRecord, RunRecordPage, RunStatusValue, RunStep, RunKind
+from schemas.runs import (
+    ExtensionCrashReport,
+    RunErrorDetail,
+    RunKind,
+    RunRecord,
+    RunRecordPage,
+    RunResourceUsage,
+    RunStatusValue,
+    RunStep,
+)
 from services.generator_registry import generator_registry
 from services.run_history import run_history
 
@@ -43,6 +52,9 @@ class WorkflowRunRecordIn(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     steps: list[RunStep] = Field(default_factory=list)
     error: Optional[str] = None
+    error_detail: Optional[RunErrorDetail] = None
+    crash_report: Optional[ExtensionCrashReport] = None
+    resource_usage: Optional[RunResourceUsage] = None
     output_path: Optional[str] = None
     created_at: Optional[float] = None
     started_at: Optional[float] = None
@@ -77,6 +89,16 @@ async def list_runs(
 async def list_run_children(run_id: str):
     """The runs a run launched (a workflow's generations), in execution order."""
     return RunRecordChildren(runs=run_history.children(run_id))
+
+
+@router.get("/{run_id}/record", response_model=RunRecord)
+async def get_run_record(run_id: str):
+    """Full persisted RunRecord including per-step durations, error detail,
+    extension crash report, and peak resource usage."""
+    record = run_history.get(run_id)
+    if record is None:
+        raise HTTPException(404, f"Run {run_id} not found")
+    return record
 
 
 @router.put("/{run_id}", response_model=RunRecord)

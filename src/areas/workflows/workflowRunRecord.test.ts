@@ -6,6 +6,7 @@ import {
   endRecordStep,
   finishWorkflowRunRecord,
   newWorkflowRunRecord,
+  recordResourceSample,
   reopenWorkflowRunRecord,
   runOutputPath,
   startRecordStep,
@@ -122,4 +123,20 @@ test("the live run exposes the record with the current step's progress", () => {
   assert.equal(ended.current, null)
   assert.equal(ended.endedAt, 130)
   assert.equal(ended.outputPath, 'Workflows/a.glb')
+})
+
+test('failed workflow runs populate structured error_detail and keep peak resource samples', () => {
+  let record = startRecordStep(newWorkflowRunRecord('run-1', workflow, {}, 100), 'TripoSG', 'gen', 100)
+  record = recordResourceSample(record, { ramBytes: 4_000_000_000, vramBytes: 6_000_000_000 })
+  record = recordResourceSample(record, { ramBytes: 3_000_000_000, vramBytes: 8_000_000_000 })
+  assert.deepEqual(record.resource_usage, {
+    peak_ram_bytes: 4_000_000_000,
+    peak_vram_bytes: 8_000_000_000,
+  })
+  const failed = finishWorkflowRunRecord(record, 'error', 140, { error: 'CUDA out of memory\nstack trace' })
+  assert.deepEqual(failed.error_detail, {
+    message: 'CUDA out of memory',
+    step: 'TripoSG',
+    traceback: 'CUDA out of memory\nstack trace',
+  })
 })

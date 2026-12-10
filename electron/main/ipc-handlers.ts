@@ -942,6 +942,19 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   // (null on macOS, without NVIDIA, or when a sample times out).
   ipcMain.handle('system:gpuMemory', () => sampleGpuMemory())
 
+  // Detected GPU accelerator (CUDA / ROCm / MPS / CPU), cached for the session.
+  let cachedGpuInfo: Promise<GpuInfo> | null = null
+  ipcMain.handle('system:gpuInfo', async () => {
+    cachedGpuInfo ??= detectGpuInfo().catch(() => ({ sm: 0, cudaVersion: 0, accelerator: 'cpu' as const }))
+    const info = await cachedGpuInfo
+    return {
+      accelerator: info.accelerator,
+      sm:          info.sm,
+      cudaVersion: info.cudaVersion,
+      ...(info.gfxTarget ? { gfxTarget: info.gfxTarget } : {}),
+    }
+  })
+
   ipcMain.handle('app:info', () => ({
     version:   app.getVersion(),
     userData:  app.getPath('userData'),

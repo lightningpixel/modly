@@ -40,10 +40,14 @@ function live(overrides: Partial<LiveWorkflowRun> = {}): LiveWorkflowRun {
     startedAt: 500,
     endedAt: null,
     inputs: { image: 'C:/in/cat.png' },
+    params: { nodes: {} },
     steps: [{ name: 'Generate Mesh', node_id: 'gen', status: 'running', started_at: 501 }],
     current: { index: 2, total: 4, name: 'Generate Mesh', detail: 'Generating…', progress: 40 },
     outputPath: null,
     error: null,
+    errorDetail: null,
+    crashReport: null,
+    resourceUsage: null,
     ...overrides,
   }
 }
@@ -144,4 +148,31 @@ test('open targets: finished workspace meshes only', () => {
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/voice.wav' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Scenes/s/scene.json' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/a.obj' }).openable, false)
+})
+
+test('rowFromRecord carries model id, params, structured error, crash report, and peak usage', () => {
+  const sections = buildQueueSections(null, [
+    record('err-1', {
+      kind: 'generation',
+      status: 'error',
+      model_id: 'triposg/generate',
+      params: { steps: 30 },
+      error: 'Subprocess died',
+      error_detail: { type: 'ExtensionCrashError', message: 'CUDA OOM', step: 'Sampling' },
+      crash_report: {
+        model_id: 'triposg/generate',
+        phase: 'during generation',
+        exit_code: 'signal 9',
+        likely_cause: 'the GPU ran out of memory (VRAM).',
+        stderr_tail: ['CUDA out of memory'],
+      },
+      resource_usage: { peak_ram_bytes: 5_000_000_000, peak_vram_bytes: 10_000_000_000 },
+    }),
+  ])
+  const row = sections.history[0]
+  assert.equal(row.modelId, 'triposg/generate')
+  assert.deepEqual(row.params, { steps: 30 })
+  assert.equal(row.errorDetail?.step, 'Sampling')
+  assert.equal(row.crashReport?.exit_code, 'signal 9')
+  assert.equal(row.resourceUsage?.peak_vram_bytes, 10_000_000_000)
 })

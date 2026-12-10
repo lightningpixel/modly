@@ -12,7 +12,8 @@ import { assignSlotFilePaths } from './slotInputs'
 import type { SlotInputType } from './slotInputs'
 import {
   endRecordStep, finishWorkflowRunRecord, isTerminalRunStatus, newWorkflowRunRecord,
-  reopenWorkflowRunRecord, runOutputPath, startRecordStep, toLiveWorkflowRun, workflowRunInputs,
+  recordResourceSample, reopenWorkflowRunRecord, runOutputPath, startRecordStep,
+  toLiveWorkflowRun, workflowRunInputs,
 } from './workflowRunRecord'
 import type { LiveWorkflowRun, WorkflowRunRecord } from './workflowRunRecord'
 import type { RunStatus } from '@shared/types/runs'
@@ -56,6 +57,45 @@ const _liveParams  = { current: new Map<string, Record<string, unknown>>() }
 
 const _record = { current: null as WorkflowRunRecord | null }
 let _recordWrites: Promise<void> = Promise.resolve()
+let _resourceTimer: ReturnType<typeof setInterval> | null = null
+let _resourceSampling = false
+
+const RESOURCE_POLL_MS = 2000
+
+async function sampleWorkflowResourcesOnce(): Promise<void> {
+  if (_resourceSampling || !_record.current || isTerminalRunStatus(_record.current.status)) return
+  _resourceSampling = true
+  try {
+    const [ram, vram] = await Promise.all([
+      window.electron?.system?.memory().catch(() => null),
+      window.electron?.system?.gpuMemory().catch(() => null),
+    ])
+    if (!_record.current || isTerminalRunStatus(_record.current.status)) return
+    const updated = recordResourceSample(_record.current, {
+      ramBytes: ram?.used ?? null,
+      vramBytes: vram?.used ?? null,
+    })
+    if (updated !== _record.current) {
+      _record.current = updated
+      useWorkflowRunStore.setState({ liveRecord: updated })
+    }
+  } finally {
+    _resourceSampling = false
+  }
+}
+
+function startResourcePolling(): void {
+  stopResourcePolling()
+  void sampleWorkflowResourcesOnce()
+  _resourceTimer = setInterval(() => { void sampleWorkflowResourcesOnce() }, RESOURCE_POLL_MS)
+}
+
+function stopResourcePolling(): void {
+  if (_resourceTimer !== null) {
+    clearInterval(_resourceTimer)
+    _resourceTimer = null
+  }
+}
 
 function nowSeconds(): number {
   return Date.now() / 1000
@@ -74,6 +114,7 @@ function updateRecord(fn: (record: WorkflowRunRecord) => WorkflowRunRecord): voi
 }
 
 function finishRecord(status: RunStatus, outcome?: { error?: string; outputPath?: string }): void {
+  stopResourcePolling()
   if (!_record.current || isTerminalRunStatus(_record.current.status)) return
   updateRecord((r) => finishWorkflowRunRecord(r, status, nowSeconds(), outcome))
 }
@@ -731,6 +772,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
         nowSeconds(),
       )
       updateRecord((r) => r)
+      startResourcePolling()
 
       const { preExecExtNodes, branches, waitIds, parentWait, ordered } = identifyBranches(workflow)
       const branchSteps = waitIds.reduce((acc, w) => acc + (branches.get(w)?.length ?? 0), 0)
@@ -1071,6 +1113,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
 
       _cancel.current = false
       updateRecord(reopenWorkflowRunRecord)
+      startResourcePolling()
 
       // Reset outputs for this branch's nodes so Retry re-executes cleanly.
       for (const node of branch) ctx.nodeOutputs.delete(node.id)
