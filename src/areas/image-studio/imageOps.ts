@@ -164,6 +164,7 @@ interface OpCopy {
 const OP_COPY: Record<string, OpCopy> = {
   remove_background: { noun: 'Background removal', running: 'Removing background…', note: 'It runs on your CPU, no GPU needed.' },
   crop: { noun: 'Crop', running: 'Cropping…' },
+  fill_background: { noun: 'Background fill', running: 'Filling background…' },
   auto_frame: { noun: 'Auto-frame', running: 'Framing…' },
 }
 
@@ -243,4 +244,34 @@ export function isInteractive(target: EventTarget | null): boolean {
   if (INTERACTIVE_TAGS.has(tag)) return true
   const role = typeof el.getAttribute === 'function' ? (el.getAttribute as (name: string) => unknown).call(target, 'role') : null
   return typeof role === 'string' && INTERACTIVE_ROLES.has(role.toLowerCase())
+}
+
+// ─── Background fill ──────────────────────────────────────────────────────────
+
+export type BackgroundFillPresetId = 'transparent' | 'white' | 'neutral_grey' | 'custom'
+
+export interface BackgroundFillPreset {
+  id: Exclude<BackgroundFillPresetId, 'custom'>
+  label: string
+  /** CSS swatch colour, or null for the checkerboard transparent swatch. */
+  swatch: string | null
+}
+
+export const BACKGROUND_FILL_PRESETS: readonly BackgroundFillPreset[] = [
+  { id: 'transparent', label: 'Transparent', swatch: null },
+  { id: 'white', label: 'White', swatch: '#ffffff' },
+  { id: 'neutral_grey', label: 'Neutral grey', swatch: '#808080' },
+]
+
+/** Build the backend params payload for a background fill preset or custom hex colour. */
+export function backgroundFillParams(
+  preset: BackgroundFillPresetId,
+  customColor = '#ffffff',
+): { preset: BackgroundFillPresetId; color: string } {
+  const color = preset === 'white'
+    ? '#ffffff'
+    : preset === 'neutral_grey'
+      ? '#808080'
+      : customColor
+  return { preset, color }
 }
