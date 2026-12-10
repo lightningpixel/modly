@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildRunErrorNotification } from './notification.ts'
+import {
+  buildRunErrorNotification,
+  showCompletionNotification,
+  showRunErrorNotification,
+} from './notification.ts'
 
 test('a cancelled run never notifies', () => {
   assert.equal(
@@ -56,4 +60,35 @@ test('truncates long messages with an ellipsis', () => {
 test('falls back to "Unknown error" for an empty or missing error', () => {
   assert.equal(buildRunErrorNotification({ title: 't', error: undefined })?.body, 'Unknown error')
   assert.equal(buildRunErrorNotification({ title: 't', name: 'triposr', error: '   ' })?.body, 'triposr: Unknown error')
+})
+
+test('showCompletionNotification and showRunErrorNotification forward runId metadata', async () => {
+  const calls: Array<{ title: string; body: string; meta?: { runId?: string } }> = []
+  const prevWindow = (globalThis as { window?: unknown }).window
+  const prevDocument = (globalThis as { document?: unknown }).document
+  ;(globalThis as { window?: unknown }).window = {
+    electron: {
+      notifications: {
+        show: async (title: string, body: string, meta?: { runId?: string }) => {
+          calls.push({ title, body, meta })
+          return { success: true }
+        },
+      },
+    },
+  }
+  ;(globalThis as { document?: unknown }).document = { hasFocus: () => false }
+  try {
+    await showCompletionNotification('Workflow run complete', 'Modly', 'wf-123')
+    await showRunErrorNotification({ title: 'Generation failed', name: 'sf3d', error: 'OOM', runId: 'gen-456' })
+    await showCompletionNotification('Plain notice')
+  } finally {
+    ;(globalThis as { window?: unknown }).window = prevWindow
+    ;(globalThis as { document?: unknown }).document = prevDocument
+  }
+
+  assert.deepEqual(calls, [
+    { title: 'Modly', body: 'Workflow run complete', meta: { runId: 'wf-123' } },
+    { title: 'Generation failed', body: 'sf3d: OOM', meta: { runId: 'gen-456' } },
+    { title: 'Modly', body: 'Plain notice', meta: undefined },
+  ])
 })

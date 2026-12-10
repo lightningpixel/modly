@@ -299,24 +299,37 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   ipcMain.on('window:close', () => getWindow()?.close())
   ipcMain.handle('window:isMaximized', () => getWindow()?.isMaximized() ?? false)
 
+  // Keep active Notification instances referenced until dismissed so they are
+  // not garbage-collected before a click fires on macOS / Windows.
+  const activeNotifications = new Set<Notification>()
+
   // Native OS notification (Windows toast / macOS Notification Center / Linux),
   // for events the user wants to know about even when the window is minimized or
   // behind other apps — e.g. a generation or workflow run finishing. Routed through
   // the main process rather than the renderer's own Notification API so it works
   // the same way regardless of focus and carries the app's own icon.
-  ipcMain.handle('notifications:show', (_event, title: string, body: string) => {
+  ipcMain.handle('notifications:show', (_event, title: string, body: string, meta?: { runId?: string }) => {
     if (!Notification.isSupported()) return { success: false, error: 'Notifications not supported' }
     const notification = new Notification({
       title,
       body,
       icon: join(__dirname, '../../resources/icons/icon.png'),
     })
+    const runId = typeof meta?.runId === 'string' && meta.runId.trim() ? meta.runId.trim() : undefined
+    const release = () => { activeNotifications.delete(notification) }
+    activeNotifications.add(notification)
+    notification.on('close', release)
+    notification.on('failed', release)
     notification.on('click', () => {
+      release()
       const win = getWindow()
       if (!win) return
       if (win.isMinimized()) win.restore()
       win.show()
       win.focus()
+      if (runId) {
+        win.webContents.send('notifications:clicked', { runId })
+      }
     })
     notification.show()
     return { success: true }

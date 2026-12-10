@@ -42,8 +42,12 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
 
     // Native OS notifications (Windows toast / macOS Notification Center / Linux)
     notifications: {
-      show: (title: string, body: string): Promise<{ success: boolean; error?: string }> =>
-        ipcRenderer.invoke('notifications:show', title, body) as Promise<{ success: boolean; error?: string }>,
+      show: (title: string, body: string, meta?: { runId?: string }): Promise<{ success: boolean; error?: string }> =>
+        ipcRenderer.invoke('notifications:show', title, body, meta) as Promise<{ success: boolean; error?: string }>,
+      onClick: (cb: (payload: { runId?: string }) => void) => {
+        ipcRenderer.on('notifications:clicked', (_event, payload) => cb((payload ?? {}) as { runId?: string }))
+      },
+      offClick: () => ipcRenderer.removeAllListeners('notifications:clicked'),
     },
 
     // Renderer UI (zoom whole page — scales every px/rem consistently)
