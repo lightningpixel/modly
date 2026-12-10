@@ -17,11 +17,27 @@ Modly is a desktop application for Windows, Linux, and Apple Silicon macOS.
 ---
 
 
+## System requirements
+
+> [!WARNING]
+> **Read before installing:** Local AI 3D generation requires substantial system memory and GPU memory. **If your computer has less than 16 GB of system RAM, do not install Modly for local AI generation** — models will run out of memory during setup or generation.
+
+- **Operating system:** Windows 10/11 (64-bit), Linux (64-bit), or macOS on **Apple Silicon** (M1/M2/M3/M4; Intel Macs are not supported).
+- **System RAM:** **16 GB minimum** (32 GB+ required for TripoSG, even on low settings).
+- **GPU / VRAM:** **16 GB VRAM recommended as the practical minimum** across official local extensions (NVIDIA CUDA, AMD Radeon RDNA 2+ via ROCm, or Apple Silicon unified memory). Keep your graphics drivers up to date before installing extensions — outdated drivers can cause extension modules (especially Trellis2) to refuse to install.
+- **Storage:** Fast local SSD with **20+ GB free space** (Python environment, extensions, and model weights are several GB each).
+
+See the per-extension breakdown under [Official extensions](#official-extensions) below, or read the non-technical [User Setup Guide](docs/getting-started.md) for step-by-step instructions without using the command line.
+
+---
+
 ## Download
 
 Head to the [Releases](../../releases/latest) page to download the latest installer for Windows, Linux, or Apple Silicon macOS. See the [code signing policy](#code-signing-policy) for how the Windows installer is signed, and what Modly does on the network.
 
-Alternatively, you can clone the repository and run the app directly without installing:
+New to Modly? Follow the step-by-step [User Setup Guide](docs/getting-started.md) to install the app, add a 3D model extension, and generate your first model without touching a terminal.
+
+Alternatively, developers can clone the repository and run the app directly without installing:
 
 ```bash
 # Windows
@@ -33,9 +49,7 @@ launch.bat
 
 ---
 
-
-
-## Getting started
+## Developing from source
 
 ### 1. Install JS dependencies
 
@@ -87,25 +101,27 @@ Modly supports external model and process extensions. Each extension is a GitHub
 
 ### Official extensions
 
-| Extension | Model | URL |
-|-----------|-------|-----|
-| [modly-hunyuan3d-mini-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-extension) | Hunyuan3D 2 Mini | https://github.com/lightningpixel/modly-hunyuan3d-mini-extension |
-| [modly-hunyuan3d-mini-turbo-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-turbo-extension) | Hunyuan3D 2 Mini Turbo | https://github.com/lightningpixel/modly-hunyuan3d-mini-turbo-extension |
-| [modly-hunyuan3d-mini-fast-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-fast-extension) | Hunyuan3D 2 Mini Fast | https://github.com/lightningpixel/modly-hunyuan3d-mini-fast-extension |
-| [modly-triposg-extension](https://github.com/lightningpixel/modly-triposg-extension) | TripoSG | https://github.com/lightningpixel/modly-triposg-extension |
-| [modly-trellis2-gguf-extension](https://github.com/lightningpixel/modly-trellis2-gguf-extension) | Trellis2 GGUF | https://github.com/lightningpixel/modly-trellis2-gguf-extension |
+Hardware requirements vary significantly by model extension. Check the table below before installing an extension:
+
+| Extension | Model | PC tier | Minimum RAM | Recommended VRAM | Notes |
+|-----------|-------|---------|-------------|------------------|-------|
+| [modly-hunyuan3d-mini-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-extension) | Hunyuan3D 2 Mini | Mid- to high-end | 16 GB+ | 16 GB | Best general starting point for 16 GB+ systems. |
+| [modly-hunyuan3d-mini-turbo-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-turbo-extension) | Hunyuan3D 2 Mini Turbo | Mid- to high-end | 16 GB+ | 16 GB | Faster Hunyuan3D 2 Mini variant. |
+| [modly-hunyuan3d-mini-fast-extension](https://github.com/lightningpixel/modly-hunyuan3d-mini-fast-extension) | Hunyuan3D 2 Mini Fast | Mid- to high-end | 16 GB+ | 16 GB | Fast Hunyuan3D 2 Mini variant. |
+| [modly-trellis2-gguf-extension](https://github.com/lightningpixel/modly-trellis2-gguf-extension) | Trellis2 GGUF | Mid- to high-end | 16 GB+ | 16 GB | **Requires up-to-date graphics drivers**, or its modules may refuse to install. Offers selectable GGUF quantizations. |
+| [modly-triposg-extension](https://github.com/lightningpixel/modly-triposg-extension) | TripoSG | High-end | **32 GB+** | 16 GB+ | Requires at least 32 GB system RAM even on low settings. |
 
 ### How to install an extension
 
-**1.** Go to the **Models** page and click **Install from GitHub**.
+**1.** Go to the **Extensions** page in the left sidebar and click **Install from GitHub**.
 
 ![Install from GitHub](docs/install-from-github.png)
 
-**2.** Enter the HTTPS URL of the extension repository and confirm.
+**2.** Enter the HTTPS URL of the extension repository (copy it from the table above) and confirm.
 
 ![Enter extension URL](docs/install-extension.png)
 
-**3.** If the extension exposes model nodes, download the model or one of its variants. Process extensions are ready once installation and setup complete.
+**3.** Wait for extension setup to finish. If the extension provides model nodes, download the model (or one of its variants). Process extensions are ready as soon as installation and setup complete.
 
 ![Install models](docs/install-models.png)
 
