@@ -163,6 +163,7 @@ interface OpCopy {
 
 const OP_COPY: Record<string, OpCopy> = {
   remove_background: { noun: 'Background removal', running: 'Removing background…', note: 'It runs on your CPU, no GPU needed.' },
+  edit_mask: { noun: 'Mask brush', running: 'Applying mask…' },
   crop: { noun: 'Crop', running: 'Cropping…' },
   auto_frame: { noun: 'Auto-frame', running: 'Framing…' },
 }

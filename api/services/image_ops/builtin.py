@@ -6,7 +6,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import birefnet, framing
+from . import birefnet, framing, mask as mask_ops
 from .outputs import png_bytes, sanitize_stem, write_new_files
 from .requirements import BIREFNET_LITE, ONNXRUNTIME
 from .types import ImageOp, ImageOpContext, ImageOpExecutionError, ImageOpInputError, ImageOpResult
@@ -184,4 +184,20 @@ AUTO_FRAME = ImageOp(
     fn=auto_frame,
 )
 
-BUILTIN_IMAGE_OPS = (CROP, REMOVE_BACKGROUND, AUTO_FRAME)
+EDIT_MASK = ImageOp(
+    id="edit_mask",
+    label="Mask brush",
+    params_schema=(
+        {
+            "id": "mask_base64",
+            "label": "Mask PNG (base64)",
+            "type": "string",
+            "default": "",
+            "tooltip": "Base64-encoded grayscale PNG mask applied to the original image pixels.",
+        },
+    ),
+    fn=mask_ops.edit_mask,
+)
+
+
+BUILTIN_IMAGE_OPS = (CROP, REMOVE_BACKGROUND, EDIT_MASK, AUTO_FRAME)
