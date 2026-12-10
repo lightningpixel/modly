@@ -15,12 +15,12 @@ import {
   formatStepLabel,
   isFinishedStatus,
   modelNameResolver,
-  rowFromRecord,
   runElapsedSeconds,
   runOpenTarget,
-  type ModelNameResolver,
   type QueueRow,
 } from './queueModel'
+import { findFailingStep } from './runDetail'
+import RunDetailPanel from './RunDetailPanel'
 
 /** Refresh rate while the panel is open. */
 const OPEN_POLL_MS = 2000
@@ -111,28 +111,6 @@ function useRunHistory(apiUrl: string, open: boolean) {
   }, [polled, older])
 
   return { records, hasMore: total > polled.length + older.length, loaded, error, loadingMore, loadMore }
-}
-
-/** A workflow run's child runs (its model generations), re-fetched while it runs. */
-function useChildRuns(apiUrl: string, runId: string, live: boolean) {
-  const [children, setChildren] = useState<RunRecord[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    let alive = true
-    const fetchChildren = async () => {
-      try {
-        const { data } = await axios.get<{ runs: RunRecord[] }>(`${apiUrl}/workflow-runs/${encodeURIComponent(runId)}/children`)
-        if (alive) { setChildren(data.runs); setError(null) }
-      } catch (err) {
-        if (alive) setError(err instanceof Error ? err.message : String(err))
-      }
-    }
-    void fetchChildren()
-    if (!live) return () => { alive = false }
-    const timer = setInterval(() => { void fetchChildren() }, OPEN_POLL_MS)
-    return () => { alive = false; clearInterval(timer) }
-  }, [apiUrl, runId, live])
-  return { children, error }
 }
 
 /** Seconds since the epoch, re-rendering every second while `ticking`. */
@@ -267,79 +245,40 @@ function stepSummary(row: QueueRow): string {
   if (row.current) return formatStepLabel(row.current)
   if (row.status === 'pending') return 'Waiting to start'
   if (row.paused) return 'Waiting for you to continue a branch'
-  if (row.status === 'error' && row.error) return row.error
+  if (row.status === 'error') {
+    const failingStep = row.errorDetail?.step ?? findFailingStep(row.steps)?.name
+    const msg = row.errorDetail?.message ?? row.error
+    if (failingStep && msg) return `${failingStep}: ${msg}`
+    if (msg) return msg
+  }
   const count = row.steps.length
   if (count === 0) return row.status === 'running' ? 'Starting…' : ''
   return `${count} ${count === 1 ? 'step' : 'steps'}`
 }
 
-function StepList({ row, now }: { row: QueueRow, now: number }): JSX.Element {
-  if (row.steps.length === 0) return <p className="text-[11px] text-zinc-500">No steps recorded.</p>
-  return (
-    <ol className="flex flex-col gap-1">
-      {row.steps.map((step, index) => (
-        <li key={`${step.node_id ?? step.name}-${index}`} className="flex items-center gap-2 text-[11px]">
-          <span className="w-4 shrink-0 text-right font-mono text-zinc-600">{index + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-zinc-300">{step.name}</span>
-          <span className="shrink-0 font-mono text-zinc-500">
-            {formatDuration(runElapsedSeconds({ startedAt: step.started_at, endedAt: step.ended_at ?? null }, now))}
-          </span>
-          <StatusPill status={step.status} />
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-function ChildRuns({ row, apiUrl, resolveModel, now }: { row: QueueRow, apiUrl: string, resolveModel: ModelNameResolver, now: number }): JSX.Element {
-  const { children, error } = useChildRuns(apiUrl, row.id, !isFinishedStatus(row.status))
-  if (error && !children) return <p className="text-[11px] text-amber-300">Could not load the generations: {error}</p>
-  if (!children) return <p className="text-[11px] text-zinc-500">Loading generations…</p>
-  if (children.length === 0) return <p className="text-[11px] text-zinc-500">No model generations in this run.</p>
-  return (
-    <ol className="flex flex-col gap-1.5">
-      {children.map((record) => {
-        const child = rowFromRecord(record, resolveModel)
-        return (
-          <li key={child.id} className="flex items-center gap-2 text-[11px]">
-            <span className="min-w-0 flex-1 truncate text-zinc-300">{child.name}</span>
-            <span className="shrink-0 font-mono text-zinc-500">{formatDuration(runElapsedSeconds(child, now))}</span>
-            <StatusPill status={child.status} />
-            <OutputActions row={child} />
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: number, apiUrl: string, resolveModel: ModelNameResolver }): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
-  const expandable = row.kind === 'workflow'
+function RunCard({ row, now, onSelect }: { row: QueueRow, now: number, onSelect: (row: QueueRow) => void }): JSX.Element {
   const summary = stepSummary(row)
   const failed = row.status === 'error' && !row.current
   const finished = isFinishedStatus(row.status)
   return (
     <li className="rounded-lg border border-zinc-800 bg-zinc-900/50 transition-colors hover:border-zinc-700">
       <div
-        className={`flex items-center gap-2.5 px-2.5 py-2 ${expandable ? 'cursor-pointer' : ''}`}
-        onClick={expandable ? () => setExpanded((v) => !v) : undefined}
+        role="button"
+        tabIndex={0}
+        aria-label={`Inspect run ${row.name}`}
+        className="flex cursor-pointer items-center gap-2.5 px-2.5 py-2"
+        onClick={() => onSelect(row)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onSelect(row)
+          }
+        }}
       >
         <RunThumbnail row={row} />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            {expandable && (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-label={expanded ? 'Hide steps' : 'Show steps'}
-                onClick={(event) => { event.stopPropagation(); setExpanded((v) => !v) }}
-                className="-ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-200"
-              >
-                <span className={`transition-transform ${expanded ? 'rotate-90' : ''}`}><Icon d={ICONS.chevron} size={11} /></span>
-              </button>
-            )}
             <p className="truncate text-[12px] font-medium text-zinc-100">{row.name}</p>
             <span className="shrink-0 text-[9.5px] uppercase tracking-wide text-zinc-600">
               {row.kind === 'mesh_op' ? 'Mesh edit' : row.kind}
@@ -362,34 +301,23 @@ function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: numbe
               </span>
             )}
             <StatusPill status={row.status} paused={row.paused} />
+            <span className="text-zinc-600" aria-hidden="true">
+              <Icon d={ICONS.chevron} size={11} />
+            </span>
           </div>
           {finished && <OutputActions row={row} />}
         </div>
       </div>
-
-      {expanded && (
-        <div className="flex flex-col gap-3 border-t border-zinc-800/80 px-3 py-2.5">
-          <div>
-            <p className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500">Steps</p>
-            <StepList row={row} now={now} />
-          </div>
-          <div>
-            <p className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500">Generations</p>
-            <ChildRuns row={row} apiUrl={apiUrl} resolveModel={resolveModel} now={now} />
-          </div>
-        </div>
-      )}
     </li>
   )
 }
 
-function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
+function Section({ title, rows, empty, now, onSelect, footer }: {
   title: string
   rows: QueueRow[]
   empty: string
   now: number
-  apiUrl: string
-  resolveModel: ModelNameResolver
+  onSelect: (row: QueueRow) => void
   footer?: JSX.Element | null
 }): JSX.Element {
   return (
@@ -397,7 +325,7 @@ function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
       <SectionHeader title={title} count={rows.length} />
       {rows.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
-          {rows.map((row) => <RunCard key={row.id} row={row} now={now} apiUrl={apiUrl} resolveModel={resolveModel} />)}
+          {rows.map((row) => <RunCard key={row.id} row={row} now={now} onSelect={onSelect} />)}
         </ul>
       ) : <p className="px-1 text-[11px] text-zinc-600">{empty}</p>}
       {footer}
@@ -417,12 +345,31 @@ export default function QueueButton(): JSX.Element {
   const modelExtensions = useExtensionsStore((s) => s.modelExtensions)
   const live = useLiveWorkflowRun()
   const [open, setOpen] = useState(false)
+  const [detailStack, setDetailStack] = useState<QueueRow[]>([])
   const { records, hasMore, loaded, error, loadingMore, loadMore } = useRunHistory(apiUrl, open)
 
   const resolveModel = useMemo(() => modelNameResolver(modelExtensions), [modelExtensions])
   const sections = useMemo(() => buildQueueSections(live, records, resolveModel), [live, records, resolveModel])
+  const rowsById = useMemo(() => {
+    const map = new Map<string, QueueRow>()
+    for (const row of [...sections.running, ...sections.queued, ...sections.history]) {
+      map.set(row.id, row)
+    }
+    return map
+  }, [sections])
   const now = useNow(open && sections.running.length > 0)
   const active = sections.running.length + sections.queued.length
+
+  const selectedEntry = detailStack.length > 0 ? detailStack[detailStack.length - 1] : null
+  const selectedRow = selectedEntry ? (rowsById.get(selectedEntry.id) ?? selectedEntry) : null
+  const detailBackLabel = detailStack.length > 1
+    ? detailStack[detailStack.length - 2].name
+    : 'Queue'
+
+  // Reset detail selection when the popover closes.
+  useEffect(() => {
+    if (!open) setDetailStack([])
+  }, [open])
 
   // Close on a click outside, on Escape, and when a run's output opens a page.
   const close = useCallback(() => setOpen(false), [])
@@ -471,61 +418,77 @@ export default function QueueButton(): JSX.Element {
       {open && (
         <div
           role="dialog"
-          aria-label="Queue"
-          className="absolute right-0 top-full z-50 mt-1.5 flex max-h-[min(70vh,640px)] w-[440px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-surface-400 shadow-2xl shadow-black/50"
+          aria-label={selectedRow ? `Run detail: ${selectedRow.name}` : 'Queue'}
+          className={`absolute right-0 top-full z-50 mt-1.5 flex max-h-[min(76vh,680px)] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-surface-400 shadow-2xl shadow-black/50 transition-[width] duration-150 ${
+            selectedRow ? 'w-[540px]' : 'w-[440px]'
+          }`}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-3.5 py-2.5">
-            <p className="text-[12px] text-zinc-400" aria-live="polite">
-              {!loaded
-                ? 'Loading runs…'
-                : sections.running.length > 0
-                  ? <><b className="font-semibold text-zinc-100">{sections.running.length}</b> running{sections.queued.length > 0 ? <>, <b className="font-semibold text-zinc-100">{sections.queued.length}</b> queued</> : null}</>
-                  : 'Nothing running right now'}
-            </p>
-            {error && (
-              <p role="alert" className="truncate text-[11px] text-amber-300" title={error}>Could not refresh</p>
-            )}
-          </div>
-
           <ClosePanelContext.Provider value={close}>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2.5 py-3">
-            {nothingYet ? (
-              <div className="flex flex-col items-center gap-1.5 py-8 text-center">
-                <p className="text-[12px] font-medium text-zinc-300">No runs yet</p>
-                <p className="max-w-[280px] text-[11px] text-zinc-500">Generations and workflow runs show up here while they run, and stay listed once they finish.</p>
-                <button type="button" onClick={() => { navigate('generate'); close() }} className="mt-1 text-[11px] font-medium text-accent-light hover:text-violet-300">Go to Generate</button>
-              </div>
+            {selectedRow ? (
+              <RunDetailPanel
+                row={selectedRow}
+                backLabel={detailBackLabel}
+                onBack={() => setDetailStack((stack) => stack.slice(0, -1))}
+                onSelectChild={(child) => setDetailStack((stack) => [...stack, child])}
+                renderOutputActions={(r) => <OutputActions row={r} />}
+                apiUrl={apiUrl}
+                resolveModel={resolveModel}
+                now={now}
+              />
             ) : (
               <>
-                {sections.running.length > 0 && (
-                  <Section title="Running" rows={sections.running} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} />
-                )}
-                {sections.queued.length > 0 && (
-                  <Section title="Queued" rows={sections.queued} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} />
-                )}
-                <Section
-                  title="History"
-                  rows={sections.history}
-                  empty={loaded ? 'Finished runs will be listed here.' : 'Loading…'}
-                  now={now}
-                  apiUrl={apiUrl}
-                  resolveModel={resolveModel}
-                  footer={hasMore ? (
-                    <div className="mt-2 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => { void loadMore() }}
-                        disabled={loadingMore}
-                        className="rounded-md border border-zinc-700/60 bg-white/[0.025] px-3 py-1.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-white/[0.06] disabled:opacity-40"
-                      >
-                        {loadingMore ? 'Loading…' : 'Load more'}
-                      </button>
+                <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-3.5 py-2.5">
+                  <p className="text-[12px] text-zinc-400" aria-live="polite">
+                    {!loaded
+                      ? 'Loading runs…'
+                      : sections.running.length > 0
+                        ? <><b className="font-semibold text-zinc-100">{sections.running.length}</b> running{sections.queued.length > 0 ? <>, <b className="font-semibold text-zinc-100">{sections.queued.length}</b> queued</> : null}</>
+                        : 'Nothing running right now'}
+                  </p>
+                  {error && (
+                    <p role="alert" className="truncate text-[11px] text-amber-300" title={error}>Could not refresh</p>
+                  )}
+                </div>
+
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2.5 py-3">
+                  {nothingYet ? (
+                    <div className="flex flex-col items-center gap-1.5 py-8 text-center">
+                      <p className="text-[12px] font-medium text-zinc-300">No runs yet</p>
+                      <p className="max-w-[280px] text-[11px] text-zinc-500">Generations and workflow runs show up here while they run, and stay listed once they finish.</p>
+                      <button type="button" onClick={() => { navigate('generate'); close() }} className="mt-1 text-[11px] font-medium text-accent-light hover:text-violet-300">Go to Generate</button>
                     </div>
-                  ) : null}
-                />
+                  ) : (
+                    <>
+                      {sections.running.length > 0 && (
+                        <Section title="Running" rows={sections.running} empty="" now={now} onSelect={(row) => setDetailStack([row])} />
+                      )}
+                      {sections.queued.length > 0 && (
+                        <Section title="Queued" rows={sections.queued} empty="" now={now} onSelect={(row) => setDetailStack([row])} />
+                      )}
+                      <Section
+                        title="History"
+                        rows={sections.history}
+                        empty={loaded ? 'Finished runs will be listed here.' : 'Loading…'}
+                        now={now}
+                        onSelect={(row) => setDetailStack([row])}
+                        footer={hasMore ? (
+                          <div className="mt-2 flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => { void loadMore() }}
+                              disabled={loadingMore}
+                              className="rounded-md border border-zinc-700/60 bg-white/[0.025] px-3 py-1.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-white/[0.06] disabled:opacity-40"
+                            >
+                              {loadingMore ? 'Loading…' : 'Load more'}
+                            </button>
+                          </div>
+                        ) : null}
+                      />
+                    </>
+                  )}
+                </div>
               </>
             )}
-          </div>
           </ClosePanelContext.Provider>
         </div>
       )}

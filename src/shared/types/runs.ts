@@ -16,26 +16,49 @@ export interface RunStep {
   ended_at?:   number | null
 }
 
+export interface RunErrorDetail {
+  type?:      string | null
+  message:    string
+  step?:      string | null
+  traceback?: string | null
+}
+
+export interface ExtensionCrashReport {
+  model_id:      string
+  phase:         string
+  exit_code?:    string | null
+  likely_cause?: string | null
+  stderr_tail:   string[]
+}
+
+export interface RunResourceUsage {
+  peak_ram_bytes?:  number | null
+  peak_vram_bytes?: number | null
+}
+
 export interface RunRecord {
-  id:             string
-  kind:           RunKind
-  status:         RunStatus
-  model_id?:      string | null
-  workflow_id?:   string | null
-  workflow_name?: string | null
-  op_id?:         string | null
-  inputs:         Record<string, unknown>
-  params:         Record<string, unknown>
-  steps:          RunStep[]
-  error?:         string | null
-  output_path?:   string | null
-  created_at:     number
-  started_at?:    number | null
-  ended_at?:      number | null
+  id:              string
+  kind:            RunKind
+  status:          RunStatus
+  model_id?:       string | null
+  workflow_id?:    string | null
+  workflow_name?:  string | null
+  op_id?:          string | null
+  inputs:          Record<string, unknown>
+  params:          Record<string, unknown>
+  steps:           RunStep[]
+  error?:          string | null
+  error_detail?:   RunErrorDetail | null
+  crash_report?:   ExtensionCrashReport | null
+  resource_usage?: RunResourceUsage | null
+  output_path?:    string | null
+  created_at:      number
+  started_at?:     number | null
+  ended_at?:       number | null
   /** Computed by the backend; null while the run has not ended. */
-  duration_s?:    number | null
+  duration_s?:     number | null
   /** The run that launched this one (a workflow's model step); null for top-level runs. */
-  parent_run_id?: string | null
+  parent_run_id?:  string | null
 }
 
 export interface RunRecordPage {

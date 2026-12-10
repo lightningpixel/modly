@@ -18,6 +18,29 @@ class RunStep(BaseModel):
     ended_at: Optional[float] = None
 
 
+class RunErrorDetail(BaseModel):
+    """Structured error recorded when a run fails."""
+    type: Optional[str] = None           # exception class name, e.g. "RuntimeError"
+    message: str                         # concise summary line
+    step: Optional[str] = None           # step name where the failure occurred
+    traceback: Optional[str] = None      # full traceback when available
+
+
+class ExtensionCrashReport(BaseModel):
+    """Structured crash report when an extension subprocess dies unexpectedly."""
+    model_id: str
+    phase: str                           # e.g. "during generation", "while loading the model"
+    exit_code: Optional[str] = None      # formatted exit code / signal / NTSTATUS
+    likely_cause: Optional[str] = None
+    stderr_tail: list[str] = Field(default_factory=list)
+
+
+class RunResourceUsage(BaseModel):
+    """Peak memory observed while a run executed, in bytes."""
+    peak_ram_bytes: Optional[int] = None
+    peak_vram_bytes: Optional[int] = None
+
+
 class RunRecord(BaseModel):
     """What ran, with what, for how long, and what came out of it.
 
@@ -44,6 +67,9 @@ class RunRecord(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     steps: list[RunStep] = Field(default_factory=list)
     error: Optional[str] = None
+    error_detail: Optional[RunErrorDetail] = None
+    crash_report: Optional[ExtensionCrashReport] = None
+    resource_usage: Optional[RunResourceUsage] = None
     output_path: Optional[str] = None
     created_at: float
     started_at: Optional[float] = None
