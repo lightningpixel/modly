@@ -26,6 +26,7 @@ class MeshOpsRegistryTests(unittest.TestCase):
                 "smooth",
                 "inspect_mesh",
                 "suggest_fixes",
+                "check_printability",
                 "recenter",
                 "drop_to_ground",
                 "auto_orient",
