@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNavStore } from '@shared/stores/navStore'
 import { StorageSection } from './components/StorageSection'
 import { AboutSection } from './components/AboutSection'
 import { LogsSection } from './components/LogsSection'
@@ -90,10 +91,22 @@ const SECTIONS: { id: Section; label: string; icon: JSX.Element }[] = [
   }
 ]
 
+const VALID_SECTIONS: ReadonlySet<Section> = new Set(SECTIONS.map((s) => s.id))
+
 // ─── Page shell ───────────────────────────────────────────────────────────────
 
 export default function SettingsPage(): JSX.Element {
   const [section, setSection] = useState<Section>('application')
+  const requestedSection = useNavStore((s) => s.params?.section ?? null)
+  const clearParams      = useNavStore((s) => s.clearParams)
+
+  useEffect(() => {
+    if (!requestedSection) return
+    if (VALID_SECTIONS.has(requestedSection as Section)) {
+      setSection(requestedSection as Section)
+    }
+    clearParams()
+  }, [requestedSection, clearParams])
 
   return (
     <div className="flex h-full">

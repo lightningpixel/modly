@@ -68,6 +68,7 @@ import {
 import { resolveWorkflowFile } from './workflow-path'
 import { detectGpuInfo, describeGpuInfo, torchFlavorFor, type GpuInfo } from './gpu-detect'
 import { sampleGpuMemory } from './gpu-memory'
+import { readDiskSpace } from './disk-space'
 import { SETUP_LAUNCHER_SOURCE } from './setup-launcher'
 import {
   assertCompatibleExtensionUpdateType,
@@ -941,6 +942,28 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   // GPU memory (VRAM) — NVIDIA only via nvidia-smi
   // (null on macOS, without NVIDIA, or when a sample times out).
   ipcMain.handle('system:gpuMemory', () => sampleGpuMemory())
+
+  // Detected GPU accelerator (CUDA / ROCm / MPS / CPU), cached for the session
+  // so reopening Home does not re-spawn nvidia-smi or PowerShell.
+  let cachedGpuInfo: Promise<GpuInfo> | null = null
+  ipcMain.handle('system:gpuInfo', async () => {
+    cachedGpuInfo ??= detectGpuInfo().catch(() => ({ sm: 0, cudaVersion: 0, accelerator: 'cpu' as const }))
+    const info = await cachedGpuInfo
+    return {
+      accelerator: info.accelerator,
+      sm:          info.sm,
+      cudaVersion: info.cudaVersion,
+      ...(info.gfxTarget ? { gfxTarget: info.gfxTarget } : {}),
+    }
+  })
+
+  // Free and total disk space for a managed storage directory.
+  ipcMain.handle('system:diskSpace', async (_event, kind: 'models' | 'workspace' = 'models') => {
+    if (kind !== 'models' && kind !== 'workspace') return null
+    const settings = getSettings(app.getPath('userData'))
+    const dir = kind === 'models' ? settings.modelsDir : settings.workspaceDir
+    return readDiskSpace(dir)
+  })
 
   ipcMain.handle('app:info', () => ({
     version:   app.getVersion(),
