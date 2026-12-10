@@ -165,6 +165,7 @@ const OP_COPY: Record<string, OpCopy> = {
   remove_background: { noun: 'Background removal', running: 'Removing background…', note: 'It runs on your CPU, no GPU needed.' },
   crop: { noun: 'Crop', running: 'Cropping…' },
   auto_frame: { noun: 'Auto-frame', running: 'Framing…' },
+  prepare_for_3d: { noun: 'Prepare for 3D', running: 'Preparing for 3D…', note: 'Background removal runs on your CPU, no GPU needed.' },
 }
 
 export function opCopy(op: Pick<ImageOpDescriptor, 'id' | 'label'>): OpCopy {

@@ -84,10 +84,16 @@ class ImageOp:
     params_schema: tuple[Mapping[str, Any], ...]
     fn: ImageOpFn
     requirements: tuple[Requirement, ...] = ()
+    requirements_needed: Optional[Callable[[Mapping[str, Any]], tuple[Requirement, ...]]] = None
 
-    def missing(self) -> list[str]:
+    def missing(self, params: Optional[Mapping[str, Any]] = None) -> list[str]:
         """Kinds of the requirements not installed yet, in install order."""
-        return [req.kind for req in self.requirements if not req.is_ready()]
+        reqs = (
+            self.requirements_needed(params)
+            if params is not None and self.requirements_needed is not None
+            else self.requirements
+        )
+        return [req.kind for req in reqs if not req.is_ready()]
 
     def describe(self) -> dict[str, Any]:
         return {

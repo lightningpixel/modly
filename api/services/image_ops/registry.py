@@ -116,7 +116,7 @@ class ImageOpsRegistry:
     ) -> ImageOpResult:
         operation = self.get(operation_id)
         resolved = self.resolve_params(operation_id, params)
-        missing = operation.missing()
+        missing = operation.missing(resolved)
         if missing:
             raise ImageOpNotReadyError(operation_id, missing)
         path = Path(input_path)
