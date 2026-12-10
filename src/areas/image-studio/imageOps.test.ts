@@ -150,8 +150,9 @@ test('re-running auto-frame or crop on its own result starts again from its sour
   assert.equal(runInputFor([cropped, cut], cropped, 'crop'), cut)
 })
 
-test('crop and auto-frame have their own running label', () => {
+test('crop, adjust and auto-frame have their own running label', () => {
   assert.equal(opCopy({ id: 'crop', label: 'Crop' }).running, 'Cropping…')
+  assert.equal(opCopy({ id: 'adjust', label: 'Adjust' }).running, 'Adjusting…')
   assert.equal(opCopy({ id: 'auto_frame', label: 'Auto-frame' }).running, 'Framing…')
 })
 

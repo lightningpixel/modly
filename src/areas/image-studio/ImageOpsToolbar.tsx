@@ -23,6 +23,8 @@ import {
 } from './imageOps'
 import { ImageOpIcon } from './imageOpIcons'
 import CropTool, { type CropEdges } from './CropTool'
+import AdjustTool from './AdjustTool'
+import type { AdjustmentState } from './adjustments'
 import { ImageOpNotReadyError, getImageOpStatus, listImageOps, prepareImageOp, runImageOpOnFile } from './imageOpsApi'
 
 // Image operations served by the backend (GET /image/ops: background removal,
@@ -266,13 +268,21 @@ function ImageOpControl(props: ToolbarProps & {
     </>
   )
 
-  // Crop is the one op with its own UI: a frame on the image, and its own options.
+  // Crop and Adjust each have their own live-preview canvas UI and options bar.
   const isCrop = op.id === 'crop'
+  const isAdjust = op.id === 'adjust'
   /** What the crop frame is drawn on: the image the run will read. */
   const cropInput = active && isCrop ? runInputFor(entries, selected, op.id) : null
+  const adjustInput = active && isAdjust ? runInputFor(entries, selected, op.id) : null
 
   async function applyCrop(edges: CropEdges): Promise<boolean> {
     const added = await start({ ...edges })
+    if (added) onActiveToolChange(null)
+    return added
+  }
+
+  async function applyAdjust(adjustments: AdjustmentState): Promise<boolean> {
+    const added = await start({ ...adjustments })
     if (added) onActiveToolChange(null)
     return added
   }
@@ -290,9 +300,14 @@ function ImageOpControl(props: ToolbarProps & {
           running={running} busy={busy} onApply={applyCrop} onCancel={() => onActiveToolChange(null)} />
       )}
 
+      {adjustInput && (
+        <AdjustTool key={adjustInput.id} input={adjustInput} optionsSlot={optionsSlot} overlaySlot={props.overlaySlot}
+          running={running} busy={busy} onApply={applyAdjust} onCancel={() => onActiveToolChange(null)} />
+      )}
+
       {active && optionsSlot && createPortal(
         <>
-          {!isCrop && genericOptions}
+          {!isCrop && !isAdjust && genericOptions}
           {card.phase !== 'hidden' && card.phase !== 'checking' && (
             <SetupCardView
               card={card}

@@ -6,7 +6,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import birefnet, framing
+from . import adjustments, birefnet, framing
 from .outputs import png_bytes, sanitize_stem, write_new_files
 from .requirements import BIREFNET_LITE, ONNXRUNTIME
 from .types import ImageOp, ImageOpContext, ImageOpExecutionError, ImageOpInputError, ImageOpResult
@@ -137,6 +137,92 @@ CROP = ImageOp(
 )
 
 
+def adjust(input_path: Path, params: Mapping[str, Any], context: ImageOpContext) -> ImageOpResult:
+    image = load_image(input_path)
+    adjusted = adjustments.apply_adjustments(
+        image,
+        rotate=int(params.get("rotate", 0)),
+        flip_horizontal=bool(params.get("flip_horizontal", False)),
+        flip_vertical=bool(params.get("flip_vertical", False)),
+        auto_levels=bool(params.get("auto_levels", False)),
+        brightness=float(params.get("brightness", 1.0)),
+        contrast=float(params.get("contrast", 1.0)),
+        has_alpha=_has_alpha(image),
+    )
+    (out_path,) = write_new_files(
+        context.images_dir,
+        sanitize_stem(input_path.name),
+        [("adjusted", png_bytes(adjusted))],
+    )
+    return ImageOpResult(
+        path=out_path,
+        details={"width": adjusted.width, "height": adjusted.height},
+    )
+
+
+ADJUST = ImageOp(
+    id="adjust",
+    label="Adjust",
+    params_schema=(
+        {
+            "id": "rotate",
+            "label": "Rotate",
+            "type": "select",
+            "default": 0,
+            "options": [
+                {"value": 0, "label": "0°"},
+                {"value": 90, "label": "90° CW"},
+                {"value": 180, "label": "180°"},
+                {"value": 270, "label": "90° CCW"},
+            ],
+            "tooltip": "Clockwise rotation in 90° steps.",
+        },
+        {
+            "id": "flip_horizontal",
+            "label": "Flip horizontal",
+            "type": "boolean",
+            "default": False,
+            "tooltip": "Mirror the image left to right.",
+        },
+        {
+            "id": "flip_vertical",
+            "label": "Flip vertical",
+            "type": "boolean",
+            "default": False,
+            "tooltip": "Mirror the image top to bottom.",
+        },
+        {
+            "id": "auto_levels",
+            "label": "Auto levels",
+            "type": "boolean",
+            "default": False,
+            "tooltip": "Stretch the tonal range to fix dark or flat photos while keeping colour balance.",
+        },
+        {
+            "id": "brightness",
+            "label": "Brightness",
+            "type": "float",
+            "default": 1.0,
+            "min": adjustments.MIN_ENHANCE,
+            "max": adjustments.MAX_ENHANCE,
+            "step": 0.05,
+            "tooltip": "1.0 keeps the original brightness; higher values brighten underexposed photos.",
+        },
+        {
+            "id": "contrast",
+            "label": "Contrast",
+            "type": "float",
+            "default": 1.0,
+            "min": adjustments.MIN_ENHANCE,
+            "max": adjustments.MAX_ENHANCE,
+            "step": 0.05,
+            "tooltip": "1.0 keeps the original contrast; higher values separate highlights and shadows.",
+        },
+    ),
+    fn=adjust,
+)
+
+
 def auto_frame(input_path: Path, params: Mapping[str, Any], context: ImageOpContext) -> ImageOpResult:
     image = load_image(input_path)
     alpha = _alpha_u8(image)
@@ -184,4 +270,4 @@ AUTO_FRAME = ImageOp(
     fn=auto_frame,
 )
 
-BUILTIN_IMAGE_OPS = (CROP, REMOVE_BACKGROUND, AUTO_FRAME)
+BUILTIN_IMAGE_OPS = (CROP, ADJUST, REMOVE_BACKGROUND, AUTO_FRAME)
