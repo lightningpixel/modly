@@ -1,0 +1,61 @@
+{
+  "id": "image-to-mesh",
+  "name": "Image to Mesh",
+  "summary": "Turn a single image into a 3D mesh and open it in the viewer.",
+  "description": "Starter workflow: Image -> Generate Mesh -> Add to Scene.",
+  "steps": ["Image", "3D Model", "Add to Scene"],
+  "modelSlots": [
+    {
+      "nodeId": "model-1",
+      "input": "image",
+      "output": "mesh",
+      "label": "Image-to-3D model"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "image-1",
+      "type": "imageNode",
+      "position": { "x": 80, "y": 180 },
+      "data": {
+        "enabled": true,
+        "showInGenerate": true,
+        "params": {}
+      }
+    },
+    {
+      "id": "model-1",
+      "type": "extensionNode",
+      "position": { "x": 360, "y": 180 },
+      "data": {
+        "extensionId": "",
+        "enabled": true,
+        "showInGenerate": true,
+        "params": {}
+      }
+    },
+    {
+      "id": "output-1",
+      "type": "outputNode",
+      "position": { "x": 680, "y": 180 },
+      "data": {
+        "enabled": true,
+        "params": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-image-1-model-1",
+      "source": "image-1",
+      "target": "model-1",
+      "targetHandle": "input-0"
+    },
+    {
+      "id": "e-model-1-output-1",
+      "source": "model-1",
+      "sourceHandle": "output",
+      "target": "output-1"
+    }
+  ]
+}
