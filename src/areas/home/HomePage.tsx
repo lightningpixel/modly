@@ -11,6 +11,7 @@ import { openAssetLibraryEntry } from '@areas/generate/assetLibraryUi'
 import { Thumbnail } from '@areas/library/LibraryGrid'
 import ModlyLogo from '@shared/components/ui/ModlyLogo'
 import { formatRelativeDate, selectRecentAssets } from './recents'
+import StarterWorkflowsSection from './StarterWorkflowsSection'
 
 function Icon({ d, size = 16 }: { d: string, size?: number }): JSX.Element {
   return (
@@ -191,6 +192,8 @@ export default function HomePage(): JSX.Element {
           <QuickAction icon={ICONS.library} label="Browse the library" detail="Everything you've made" onClick={() => navigate('library')} />
         </div>
       </div>
+
+      <StarterWorkflowsSection />
 
       <section>
         <SectionHeader title="Recent creations" action={assets.length > 0 ? { label: 'See all', onClick: () => navigate('library') } : undefined} />
