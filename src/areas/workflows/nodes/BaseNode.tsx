@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { NodeResizer, useReactFlow } from '@xyflow/react'
-import type { ReactNode } from 'react'
+import type { DragEventHandler, ReactNode } from 'react'
 
 const RESIZER_HANDLE_STYLE = { background: 'transparent', border: 'none', width: 12, height: 12 }
 
@@ -10,6 +10,7 @@ export interface BaseNodeProps {
   id:       string
   selected?: boolean
   running?:  boolean
+  onDrop?: DragEventHandler<HTMLDivElement>
 
   // Header
   title:  string
@@ -39,7 +40,7 @@ export interface BaseNodeProps {
 // ─── BaseNode ─────────────────────────────────────────────────────────────────
 
 export default function BaseNode({
-  id, selected, running,
+  id, selected, running, onDrop,
   title, icon, badge,
   enabled, showInGenerate,
   deletable       = true,
@@ -60,6 +61,7 @@ export default function BaseNode({
   return (
     <div
       ref={rootRef}
+      onDrop={onDrop}
       style={autoHeight ? { width: '100%' } : { width: '100%', height: '100%' }}
       className={`relative rounded-xl border bg-zinc-900/95 backdrop-blur-sm shadow-xl transition-all flex flex-col
         ${running    ? 'border-accent shadow-[0_0_16px_rgba(99,102,241,0.35)] animate-pulse'
