@@ -23,6 +23,8 @@ interface ExtensionsStore {
   loading:           boolean
   installProgress:   InstallProgress | null
   installError:      string | null
+  /** URL of the current or last GitHub install, so its progress and error can be shown next to it */
+  installSource:     string | null
   loadErrors:        Record<string, string>
   /** Installed weight variant ids, keyed by "ext_id/node_id", for nodes that declare variants */
   installedWeightVariants: Record<string, string[]>
@@ -34,6 +36,10 @@ interface ExtensionsStore {
   uninstall:         (extensionId: string) => Promise<{ success: boolean; error?: string }>
   reload:            () => Promise<void>
   clearInstallState: () => void
+}
+
+export function isInstallRunning(progress: InstallProgress | null): boolean {
+  return progress !== null && progress.step !== 'done' && progress.step !== 'error'
 }
 
 export function partitionExtensionsByType(list: AnyExtension[]): {
@@ -56,6 +62,7 @@ export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
   loading:           false,
   installProgress:   null,
   installError:      null,
+  installSource:     null,
   loadErrors:        {},
   installedWeightVariants: {},
 
@@ -97,12 +104,14 @@ export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
   // ── Install from GitHub ────────────────────────────────────────────────────
 
   async installFromGitHub(url: string) {
+    set({ installSource: url })
     return installExtension(() => window.electron.extensions.installFromGitHub(url), set)
   },
 
   // ── Install from local folder ──────────────────────────────────────────────
 
   async installFromLocal() {
+    set({ installSource: null })
     const result = await installExtension(() => window.electron.extensions.installFromLocal(), set)
     // If user cancelled the folder picker, treat as a no-op (not an error)
     if ((result as any).cancelled) {
@@ -138,7 +147,9 @@ export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   clearInstallState() {
-    set({ installProgress: null, installError: null })
+    // A running install keeps its progress: closing the form does not stop it.
+    if (isInstallRunning(get().installProgress)) return
+    set({ installProgress: null, installError: null, installSource: null })
   },
 }))
 

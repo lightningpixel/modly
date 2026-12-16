@@ -20,6 +20,7 @@ const realSources = loadModule('electron/main/model-sources.ts')
 const realPlan = loadModule('electron/main/model-download-plan.ts')
 const realGuard = loadModule('electron/main/extension-path-guard.ts')
 const realOperations = loadModule('electron/main/model-weight-operations.ts')
+const realOfficial = loadModule('src/shared/extensions/officialExtensions.ts')
 const ipcCode = transformSync(readFileSync('electron/main/ipc-handlers.ts', 'utf8'), { loader: 'ts', format: 'cjs' }).code
 const source = { id: 'weights', provider: 'huggingface', repo_id: 'org/base', destination: '.', checks: ['weights.bin'] }
 function deferred() {
@@ -59,6 +60,7 @@ function fixture(t) {
     if (name === './model-download-plan') return realPlan
     if (name === './extension-path-guard') return realGuard
     if (name === './model-weight-operations') return realOperations
+    if (name === '../../src/shared/extensions/officialExtensions') return realOfficial
     if (name === './settings-store') return { getSettings: () => settings, setSettings: (_, patch) => Object.assign(settings, patch) }
     if (name === './builtin-sync') return { getBuiltinExtensionsDir: () => join(root, 'builtin') }
     if (name === './python-bridge') return { apiBaseUrl: () => 'http://test' }

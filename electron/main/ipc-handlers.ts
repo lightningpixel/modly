@@ -98,6 +98,7 @@ import {
 } from './extension-install-recovery'
 import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-service'
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
+import { isOfficialExtensionSource } from '../../src/shared/extensions/officialExtensions'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
@@ -1310,8 +1311,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       version:     parsed.version,
       description: parsed.description,
       author:      typeof parsed.author === 'string' ? parsed.author : parsed.author?.name,
-      // "Official" badge: the extensions shipped with the app.
-      trusted:     builtin,
+      // "Official" badge: shipped with the app, or installed from an official repository
+      // (a GitHub install overwrites `source` with the URL it came from).
+      trusted:     builtin || isOfficialExtensionSource(parsed.source),
       source:      parsed.source,
       builtin,
     }
