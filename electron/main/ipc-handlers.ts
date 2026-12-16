@@ -98,7 +98,11 @@ import {
 } from './extension-install-recovery'
 import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-service'
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
-import { isOfficialExtensionSource } from '../../src/shared/extensions/officialExtensions'
+import {
+  findOfficialExtension,
+  isOfficialExtensionSource,
+  unsupportedReason,
+} from '../../src/shared/extensions/officialExtensions'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
@@ -1622,6 +1626,12 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     try {
       // 1. Parse and validate GitHub URL
       const { owner, repo } = parseGitHubRepoUrl(githubUrl)
+
+      // Refuse before downloading what is known not to set up on this computer,
+      // whether the URL came from the Extensions page, the form or the agent.
+      const official    = findOfficialExtension(`https://github.com/${owner}/${repo}`)
+      const unsupported = unsupportedReason(official, { platform: process.platform, arch: process.arch })
+      if (unsupported) throw new Error(`${official!.name}: ${unsupported}.`)
 
       emit({ step: 'downloading', percent: 0 })
 

@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { isInstallRunning, useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
-import { missingOfficialExtensions, type OfficialExtension } from '@shared/extensions/officialExtensions'
+import {
+  findOfficialExtension, missingOfficialExtensions, unsupportedReason,
+  type Host, type OfficialExtension,
+} from '@shared/extensions/officialExtensions'
 import { openImageTo3D } from '@areas/generate/useImageTo3D'
 import { IMAGE_TO_3D_EXTENSION_ID } from '@areas/generate/imageTo3DWorkflow'
 import type { AnyExtension, ModelExtension, SharedWeightGroupState } from '@shared/types/electron.d'
@@ -108,10 +111,10 @@ export default function ModelsPage(): JSX.Element {
   const [ghUrl,      setGhUrl]      = useState('')
   const [ghErr,      setGhErr]      = useState<string | null>(null)
 
-  // Some official extensions cannot be set up on every OS
-  const [platform, setPlatform] = useState<string | null>(null)
+  // Some official extensions cannot be set up on every computer
+  const [host, setHost] = useState<Host | null>(null)
   useEffect(() => {
-    window.electron.app.info().then((info) => setPlatform(info.platform)).catch(() => {})
+    window.electron.app.info().then(({ platform, arch }) => setHost({ platform, arch })).catch(() => {})
   }, [])
 
   const installedRefreshRevision = useRef(0)
@@ -430,6 +433,12 @@ export default function ModelsPage(): JSX.Element {
 
   const selectedExt = selectedId ? allExtensions.find((e) => e.id === selectedId) ?? null : null
 
+  // Matched by repository, so another extension that reuses an id is left alone
+  function compatibility(ext: AnyExtension) {
+    const official = findOfficialExtension(ext.source)
+    return { platforms: official?.platforms, unsupported: unsupportedReason(official, host) ?? undefined }
+  }
+
   function extLoadError(ext: AnyExtension): string | undefined {
     return loadErrors[ext.id] ??
       ext.nodes.map((n) => loadErrors[`${ext.id}/${n.id}`]).find(Boolean)
@@ -722,7 +731,7 @@ export default function ModelsPage(): JSX.Element {
                 </div>
                 <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
                   {processList.map((ext) => (
-                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
                   ))}
                 </div>
               </section>
@@ -739,7 +748,7 @@ export default function ModelsPage(): JSX.Element {
                 </div>
                 <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
                   {modelList.map((ext) => (
-                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
                   ))}
                 </div>
               </section>
@@ -748,7 +757,7 @@ export default function ModelsPage(): JSX.Element {
         ) : (
           <div className="grid gap-3.5 mt-1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
             {filteredExtensions.map((ext) => (
-              <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+              <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
             ))}
           </div>
         )}
@@ -770,7 +779,7 @@ export default function ModelsPage(): JSX.Element {
                   <OfficialExtensionCard
                     key={official.id}
                     extension={official}
-                    platform={platform}
+                    unsupported={unsupportedReason(official, host) ?? undefined}
                     progressLabel={isThis && isInstalling ? installProgressLabel() : undefined}
                     progressMessage={isThis && installProgress?.step === 'setting_up' ? installProgress.message : undefined}
                     error={isThis ? installError ?? undefined : undefined}
@@ -793,6 +802,7 @@ export default function ModelsPage(): JSX.Element {
           downloading={downloading}
           sharedGroups={sharedGroupStates[selectedExt.id] ?? []}
           loadError={extLoadError(selectedExt)}
+          {...compatibility(selectedExt)}
           downloadError={selectedExt.nodes.map((node) => downloadErrors[`${selectedExt.id}/${node.id}`]).find(Boolean)}
           disabled={isBusy}
           onInstall={handleInstallNode}

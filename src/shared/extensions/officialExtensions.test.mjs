@@ -22,8 +22,10 @@ function loadModule(entry) {
 
 const {
   OFFICIAL_EXTENSIONS,
+  findOfficialExtension,
   isOfficialExtensionSource,
   missingOfficialExtensions,
+  unsupportedReason,
 } = loadModule('src/shared/extensions/officialExtensions.ts')
 
 const HUNYUAN = 'https://github.com/lightningpixel/modly-hunyuan3d-mini-extension'
@@ -57,6 +59,26 @@ test('does not mark other sources as official', () => {
   assert.equal(isOfficialExtensionSource(`local://${HUNYUAN}`), false)
   assert.equal(isOfficialExtensionSource(`${HUNYUAN}-fork`), false)
   assert.equal(isOfficialExtensionSource('https://github.com/someone/modly-hunyuan3d-mini-extension'), false)
+})
+
+test('Hunyuan3D Mini installs on every OS Modly ships for', () => {
+  const hunyuan = findOfficialExtension(HUNYUAN)
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']]) {
+    assert.equal(unsupportedReason(hunyuan, { platform, arch }), null, `${platform} ${arch}`)
+  }
+})
+
+test('Trellis2 GGUF installs only on x64 Windows and Linux', () => {
+  const trellis = findOfficialExtension(TRELLIS)
+  assert.equal(unsupportedReason(trellis, { platform: 'win32', arch: 'x64' }), null)
+  assert.equal(unsupportedReason(trellis, { platform: 'linux', arch: 'x64' }), null)
+  assert.equal(unsupportedReason(trellis, { platform: 'darwin', arch: 'arm64' }), 'Not supported on macOS')
+  assert.equal(unsupportedReason(trellis, { platform: 'linux', arch: 'arm64' }), 'Needs an x64 processor')
+})
+
+test('nothing is blocked before the computer is known, or for unknown extensions', () => {
+  assert.equal(unsupportedReason(findOfficialExtension(TRELLIS), null), null)
+  assert.equal(unsupportedReason(undefined, { platform: 'darwin', arch: 'arm64' }), null)
 })
 
 test('a running install keeps its progress when the form clears install state', async () => {
