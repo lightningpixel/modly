@@ -1,3 +1,4 @@
+import type { OperatingSystem } from '@shared/extensions/officialExtensions'
 import type { AnyExtension } from '@shared/types/electron.d'
 import type { ExtensionNode } from '@shared/types/electron.d'
 export type { AnyExtension as Extension }
@@ -13,6 +14,7 @@ import {
   extInstallSummary,
   getNodeState,
 } from './extensionShared'
+import { OsIcons } from './OsIcons'
 
 interface Props {
   ext:              AnyExtension
@@ -20,6 +22,10 @@ interface Props {
   downloading:      DownloadMap
   loadError?:       string
   disabled?:        boolean
+  /** Operating systems, when known */
+  platforms?:       readonly OperatingSystem[]
+  /** Why this computer cannot run it; blocks weight downloads */
+  unsupported?:     string
   onInstall:        (node: ExtensionNode, fullId: string) => void
   onInstallAll:     (ext: AnyExtension) => void
   onPauseDownload:  (fullId: string) => void
@@ -28,7 +34,7 @@ interface Props {
 }
 
 export function ExtensionCard({
-  ext, installedIds, downloading, loadError, disabled,
+  ext, installedIds, downloading, loadError, disabled, platforms, unsupported,
   onInstall, onInstallAll, onPauseDownload, onCancelDownload, onOpen,
 }: Props): JSX.Element {
   const isModel = ext.type === 'model'
@@ -47,7 +53,9 @@ export function ExtensionCard({
   }
 
   let status: JSX.Element
-  if (loadError) {
+  if (unsupported) {
+    status = <StatusBadge tone="amber">{unsupported}</StatusBadge>
+  } else if (loadError) {
     status = <StatusBadge tone="amber">Load error</StatusBadge>
   } else if (installing) {
     status = <StatusBadge tone="violet">Installing…</StatusBadge>
@@ -74,8 +82,11 @@ export function ExtensionCard({
           {isModel ? ICONS.spark : ICONS.cube}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-zinc-100 truncate">{ext.name}</span>
+          <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+              <span className="text-sm font-semibold text-zinc-100 truncate">{ext.name}</span>
+              {platforms && <OsIcons platforms={platforms} />}
+            </span>
             <TypePill type={ext.type} />
           </div>
           <div className="flex items-center gap-1.5 mt-1 text-[11px] text-zinc-600 flex-wrap">
@@ -137,7 +148,7 @@ export function ExtensionCard({
                   <div className="shrink-0">
                     <NodeInstallControl
                       state={state}
-                      disabled={disabled}
+                      disabled={disabled || !!unsupported}
                       onInstall={() => onInstall(node, fullId)}
                       onPause={() => onPauseDownload(fullId)}
                       onResume={() => onInstall(node, fullId)}
@@ -157,7 +168,8 @@ export function ExtensionCard({
         {isModel && hasAvailable && !installing && (
           <button
             onClick={(e) => { e.stopPropagation(); onInstallAll(ext) }}
-            disabled={disabled}
+            disabled={disabled || !!unsupported}
+            title={unsupported}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent/15 text-accent-light ring-1 ring-inset ring-accent/30 hover:bg-accent hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-accent/15 disabled:hover:text-accent-light"
           >
             <span className="w-3 h-3">{ICONS.download}</span>

@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
-import { useExtensionsStore } from '@shared/stores/extensionsStore'
+import { isInstallRunning, useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
+import {
+  findOfficialExtension, missingOfficialExtensions, unsupportedReason,
+  type Host, type OfficialExtension,
+} from '@shared/extensions/officialExtensions'
 import { openImageTo3D } from '@areas/generate/useImageTo3D'
 import { IMAGE_TO_3D_EXTENSION_ID } from '@areas/generate/imageTo3DWorkflow'
 import type { AnyExtension, ModelExtension, SharedWeightGroupState } from '@shared/types/electron.d'
@@ -10,6 +14,7 @@ import { deleteModelsThenUninstallExtension, formatModelName, installModelAndRef
 import { ExtensionCard } from './components/ExtensionCard'
 import type { ExtensionNode } from './components/ExtensionCard'
 import { ExtensionDrawer } from './components/ExtensionDrawer'
+import { OfficialExtensionCard } from './components/OfficialExtensionCard'
 import { ICONS, nodeHasManagedWeights, type DownloadMap } from './components/extensionShared'
 
 // ─── Filters & sorts ──────────────────────────────────────────────────────────
@@ -53,6 +58,7 @@ export default function ModelsPage(): JSX.Element {
   const extLoading        = useExtensionsStore((s) => s.loading)
   const installProgress   = useExtensionsStore((s) => s.installProgress)
   const installError      = useExtensionsStore((s) => s.installError)
+  const installSource     = useExtensionsStore((s) => s.installSource)
   const loadErrors        = useExtensionsStore((s) => s.loadErrors)
   const loadExtensions    = useExtensionsStore((s) => s.loadExtensions)
   const installFromGH     = useExtensionsStore((s) => s.installFromGitHub)
@@ -104,6 +110,12 @@ export default function ModelsPage(): JSX.Element {
   const [showGHForm, setShowGHForm] = useState(false)
   const [ghUrl,      setGhUrl]      = useState('')
   const [ghErr,      setGhErr]      = useState<string | null>(null)
+
+  // Some official extensions cannot be set up on every computer
+  const [host, setHost] = useState<Host | null>(null)
+  useEffect(() => {
+    window.electron.app.info().then(({ platform, arch }) => setHost({ platform, arch })).catch(() => {})
+  }, [])
 
   const installedRefreshRevision = useRef(0)
 
@@ -312,6 +324,16 @@ export default function ModelsPage(): JSX.Element {
     }
   }
 
+  // ── Official extension install ─────────────────────────────────────
+
+  async function handleInstallOfficial(official: OfficialExtension) {
+    setGhErr(null)
+    clearInstall()
+    // The store keeps the error; it is shown on the card that was clicked
+    const result = await installFromGH(official.source)
+    if (result.success) await refreshInstalledIds(useExtensionsStore.getState().modelExtensions)
+  }
+
   // ── Local extension install ──────────────────────────────────────────
 
   async function handleLocalInstall() {
@@ -361,18 +383,22 @@ export default function ModelsPage(): JSX.Element {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  const isInstalling = installProgress !== null &&
-    installProgress.step !== 'done' &&
-    installProgress.step !== 'error'
+  const isInstalling = isInstallRunning(installProgress)
 
   const isBusy = isInstalling || Object.keys(downloading).length > 0
 
+  const availableOfficial = useMemo(() => missingOfficialExtensions(allExtensions), [allExtensions])
+
+  const installedProcessCount = allExtensions.filter((e) => e.type === 'process').length
+  const installedModelCount   = allExtensions.length - installedProcessCount
+
+  // What each filter lists: installed extensions plus the official ones on offer
   const counts = useMemo(() => ({
-    all:      allExtensions.length,
-    process:  allExtensions.filter((e) => e.type === 'process').length,
-    model:    allExtensions.filter((e) => e.type === 'model').length,
-    official: allExtensions.filter((e) => e.trusted).length,
-  }), [allExtensions])
+    all:      allExtensions.length + availableOfficial.length,
+    process:  [...allExtensions, ...availableOfficial].filter((e) => e.type === 'process').length,
+    model:    [...allExtensions, ...availableOfficial].filter((e) => e.type === 'model').length,
+    official: allExtensions.filter((e) => e.trusted).length + availableOfficial.length,
+  }), [allExtensions, availableOfficial])
 
   const filteredExtensions = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -393,11 +419,25 @@ export default function ModelsPage(): JSX.Element {
     return [...list].sort(sorters[sort])
   }, [allExtensions, search, filter, sort])
 
+  const availableList = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return availableOfficial
+      .filter((e) => !q || `${e.name} ${e.description} ${e.author}`.toLowerCase().includes(q))
+      .filter((e) => filter === 'all' || filter === 'official' || e.type === filter)
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [availableOfficial, search, filter])
+
   const processList = filteredExtensions.filter((e) => e.type === 'process')
   const modelList   = filteredExtensions.filter((e) => e.type === 'model')
   const grouped     = filter === 'all' || filter === 'official'
 
   const selectedExt = selectedId ? allExtensions.find((e) => e.id === selectedId) ?? null : null
+
+  // Matched by repository, so another extension that reuses an id is left alone
+  function compatibility(ext: AnyExtension) {
+    const official = findOfficialExtension(ext.source)
+    return { platforms: official?.platforms, unsupported: unsupportedReason(official, host) ?? undefined }
+  }
 
   function extLoadError(ext: AnyExtension): string | undefined {
     return loadErrors[ext.id] ??
@@ -438,10 +478,10 @@ export default function ModelsPage(): JSX.Element {
           {setupOrigin && <button type="button" className="mb-2 text-xs font-medium text-accent-light hover:underline" onClick={returnToSetup}>{setupReturnLabel}</button>}
           <h1 className="text-[21px] font-semibold text-zinc-100 tracking-tight">Extensions</h1>
           <p className="mt-1 text-[13px] text-zinc-500">
-            <b className="font-semibold text-zinc-200">{counts.all}</b> installed
+            <b className="font-semibold text-zinc-200">{allExtensions.length}</b> installed
             {' · '}
-            <b className="font-semibold text-zinc-200">{counts.process}</b> processors,{' '}
-            <b className="font-semibold text-zinc-200">{counts.model}</b> models
+            <b className="font-semibold text-zinc-200">{installedProcessCount}</b> processors,{' '}
+            <b className="font-semibold text-zinc-200">{installedModelCount}</b> models
           </p>
         </div>
         <div className="flex gap-2.5 shrink-0">
@@ -656,7 +696,11 @@ export default function ModelsPage(): JSX.Element {
 
       {/* ── Extensions list ──────────────────────────────────────────────── */}
       <div className="flex-1 min-h-0 overflow-y-auto px-7 pb-9">
-        {allExtensions.length === 0 && !extLoading ? (
+        {extLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="w-5 h-5 rounded-full border-2 border-zinc-700 border-t-zinc-400 animate-spin" />
+          </div>
+        ) : allExtensions.length === 0 && availableList.length === 0 && !search ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/20">
             <div className="w-8 h-8 text-zinc-700">{ICONS.cube}</div>
             <div className="text-center">
@@ -666,11 +710,7 @@ export default function ModelsPage(): JSX.Element {
               </p>
             </div>
           </div>
-        ) : extLoading ? (
-          <div className="flex items-center justify-center py-16">
-            <div className="w-5 h-5 rounded-full border-2 border-zinc-700 border-t-zinc-400 animate-spin" />
-          </div>
-        ) : filteredExtensions.length === 0 ? (
+        ) : filteredExtensions.length === 0 && availableList.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-zinc-700">
               <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
@@ -691,7 +731,7 @@ export default function ModelsPage(): JSX.Element {
                 </div>
                 <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
                   {processList.map((ext) => (
-                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
                   ))}
                 </div>
               </section>
@@ -708,7 +748,7 @@ export default function ModelsPage(): JSX.Element {
                 </div>
                 <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
                   {modelList.map((ext) => (
-                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
                   ))}
                 </div>
               </section>
@@ -717,9 +757,39 @@ export default function ModelsPage(): JSX.Element {
         ) : (
           <div className="grid gap-3.5 mt-1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
             {filteredExtensions.map((ext) => (
-              <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+              <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...compatibility(ext)} {...cardHandlers} />
             ))}
           </div>
+        )}
+
+        {!extLoading && availableList.length > 0 && (
+          <section className={filteredExtensions.length > 0 ? 'mt-8' : 'mt-1'}>
+            <div className="flex items-center gap-2.5 mb-3.5 px-0.5">
+              <span className="w-6 h-6 p-[5px] rounded-[7px] grid place-items-center bg-accent/15 text-accent-light ring-1 ring-inset ring-accent/30">
+                {ICONS.shield}
+              </span>
+              <h2 className="text-[13px] font-semibold text-zinc-200 tracking-wide">Available to install</h2>
+              <span className="font-mono text-[11px] text-zinc-600">{availableList.length}</span>
+              <span className="flex-1 h-px bg-zinc-800" />
+            </div>
+            <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
+              {availableList.map((official) => {
+                const isThis = installSource === official.source
+                return (
+                  <OfficialExtensionCard
+                    key={official.id}
+                    extension={official}
+                    unsupported={unsupportedReason(official, host) ?? undefined}
+                    progressLabel={isThis && isInstalling ? installProgressLabel() : undefined}
+                    progressMessage={isThis && installProgress?.step === 'setting_up' ? installProgress.message : undefined}
+                    error={isThis ? installError ?? undefined : undefined}
+                    disabled={isInstalling}
+                    onInstall={() => handleInstallOfficial(official)}
+                  />
+                )
+              })}
+            </div>
+          </section>
         )}
       </div>
 
@@ -732,6 +802,7 @@ export default function ModelsPage(): JSX.Element {
           downloading={downloading}
           sharedGroups={sharedGroupStates[selectedExt.id] ?? []}
           loadError={extLoadError(selectedExt)}
+          {...compatibility(selectedExt)}
           downloadError={selectedExt.nodes.map((node) => downloadErrors[`${selectedExt.id}/${node.id}`]).find(Boolean)}
           disabled={isBusy}
           onInstall={handleInstallNode}
