@@ -40,6 +40,15 @@ export const OFFICIAL_EXTENSIONS: readonly OfficialExtension[] = [
     platforms:   ['win32', 'darwin', 'linux'],
   },
   {
+    id:          'hunyuan3d-mini-turbo',
+    type:        'model',
+    name:        'Hunyuan3D 2 Mini Turbo',
+    author:      'Lightning Pixel',
+    description: 'Turbo variant of Hunyuan3D 2 Mini that needs fewer steps per mesh. Mesh only, no textures.',
+    source:      'https://github.com/lightningpixel/modly-hunyuan3d-mini-turbo-extension',
+    platforms:   ['win32', 'darwin', 'linux'],
+  },
+  {
     id:          'trellis2',
     type:        'model',
     name:        'Trellis.2 GGUF',

@@ -95,7 +95,7 @@ Modly supports external model and process extensions. Each extension is a GitHub
 | [modly-triposg-extension](https://github.com/lightningpixel/modly-triposg-extension) | TripoSG | https://github.com/lightningpixel/modly-triposg-extension |
 | [modly-trellis2-gguf-extension](https://github.com/lightningpixel/modly-trellis2-gguf-extension) | Trellis2 GGUF | https://github.com/lightningpixel/modly-trellis2-gguf-extension |
 
-Hunyuan3D 2 Mini and Trellis2 GGUF are listed on the Extensions page under **Available to install**: click **Install**, no URL needed. Hunyuan3D 2 Mini runs on Windows, macOS and Linux. Trellis2 GGUF needs an NVIDIA GPU on 64-bit x86 Windows or Linux.
+Hunyuan3D 2 Mini, Hunyuan3D 2 Mini Turbo and Trellis2 GGUF are listed on the Extensions page under **Available to install**: click **Install**, no URL needed. Both Hunyuan3D extensions run on Windows, macOS and Linux. Trellis2 GGUF needs an NVIDIA GPU on 64-bit x86 Windows or Linux.
 
 ### How to install an extension
 

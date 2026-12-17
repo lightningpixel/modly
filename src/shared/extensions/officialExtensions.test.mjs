@@ -29,23 +29,29 @@ const {
 } = loadModule('src/shared/extensions/officialExtensions.ts')
 
 const HUNYUAN = 'https://github.com/lightningpixel/modly-hunyuan3d-mini-extension'
+const TURBO = 'https://github.com/lightningpixel/modly-hunyuan3d-mini-turbo-extension'
 const TRELLIS = 'https://github.com/lightningpixel/modly-trellis2-gguf-extension'
 
 const ids = (list) => list.map((extension) => extension.id).sort()
 
-test('offers Hunyuan3D Mini and Trellis2 GGUF when nothing is installed', () => {
-  assert.deepEqual(ids(missingOfficialExtensions([])), ['hunyuan3d-mini', 'trellis2'])
-  assert.deepEqual(OFFICIAL_EXTENSIONS.map((e) => e.source).sort(), [HUNYUAN, TRELLIS])
+test('offers Hunyuan3D Mini, Mini Turbo and Trellis2 GGUF when nothing is installed', () => {
+  assert.deepEqual(ids(missingOfficialExtensions([])), ['hunyuan3d-mini', 'hunyuan3d-mini-turbo', 'trellis2'])
+  assert.deepEqual(OFFICIAL_EXTENSIONS.map((e) => e.source).sort(), [HUNYUAN, TURBO, TRELLIS])
+})
+
+test('the extension the Home starter installs is one of the official ones', () => {
+  const starter = loadModule('src/areas/generate/imageTo3DWorkflow.ts')
+  assert.equal(findOfficialExtension(starter.IMAGE_TO_3D_SOURCE)?.id, starter.IMAGE_TO_3D_EXTENSION_ID)
 })
 
 test('does not offer an extension already installed under its id, whatever the source', () => {
   const installed = [{ id: 'trellis2', source: 'local:///home/me/trellis' }]
-  assert.deepEqual(ids(missingOfficialExtensions(installed)), ['hunyuan3d-mini'])
+  assert.deepEqual(ids(missingOfficialExtensions(installed)), ['hunyuan3d-mini', 'hunyuan3d-mini-turbo'])
 })
 
 test('does not offer a repository installed under another id', () => {
   const installed = [{ id: 'renamed', source: `${HUNYUAN}.git` }]
-  assert.deepEqual(ids(missingOfficialExtensions(installed)), ['trellis2'])
+  assert.deepEqual(ids(missingOfficialExtensions(installed)), ['hunyuan3d-mini-turbo', 'trellis2'])
 })
 
 test('recognizes official repositories however the URL was typed', () => {
@@ -61,10 +67,11 @@ test('does not mark other sources as official', () => {
   assert.equal(isOfficialExtensionSource('https://github.com/someone/modly-hunyuan3d-mini-extension'), false)
 })
 
-test('Hunyuan3D Mini installs on every OS Modly ships for', () => {
-  const hunyuan = findOfficialExtension(HUNYUAN)
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']]) {
-    assert.equal(unsupportedReason(hunyuan, { platform, arch }), null, `${platform} ${arch}`)
+test('both Hunyuan3D Mini extensions install on every OS Modly ships for', () => {
+  for (const source of [HUNYUAN, TURBO]) {
+    for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']]) {
+      assert.equal(unsupportedReason(findOfficialExtension(source), { platform, arch }), null, `${source} ${platform} ${arch}`)
+    }
   }
 })
 
