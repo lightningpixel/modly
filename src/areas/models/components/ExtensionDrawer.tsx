@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { OperatingSystem } from '@shared/extensions/officialExtensions'
 import type { AnyExtension, ExtensionNode, SharedWeightGroupState } from '@shared/types/electron.d'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
@@ -13,6 +14,7 @@ import {
   formatBytes,
   getNodeState,
 } from './extensionShared'
+import { OsIcons } from './OsIcons'
 import { finishExtensionRepair, isExtensionRepairable } from '../utils'
 
 interface Props {
@@ -24,6 +26,10 @@ interface Props {
   loadError?:       string
   downloadError?:   string
   disabled?:        boolean
+  /** Operating systems, when known */
+  platforms?:       readonly OperatingSystem[]
+  /** Why this computer cannot run it; blocks installs, not removal */
+  unsupported?:     string
   onInstall:        (node: ExtensionNode, fullId: string, variantId?: string) => void
   onInstallAll:     (ext: AnyExtension) => void
   onPauseDownload:  (fullId: string) => void
@@ -39,7 +45,7 @@ interface Props {
 }
 
 export function ExtensionDrawer({
-  ext, installedIds, localDataIds, downloading, sharedGroups, loadError, downloadError, disabled,
+  ext, installedIds, localDataIds, downloading, sharedGroups, loadError, downloadError, disabled, platforms, unsupported,
   onInstall, onInstallAll, onPauseDownload, onCancelDownload,
   onUninstallNode, onDeleteSharedGroup, onDeleteWeightVariant, onUninstall, onRepaired, onSynced, onClose, returnAction,
 }: Props): JSX.Element {
@@ -114,6 +120,7 @@ export function ExtensionDrawer({
   }
 
   const error = variantError ?? syncError ?? repairError ?? loadError
+  const cannotInstall = disabled || !!unsupported
 
   return (
     <>
@@ -152,7 +159,10 @@ export function ExtensionDrawer({
               {isModel ? ICONS.spark : ICONS.cube}
             </div>
             <div className="min-w-0">
-              <h3 className="text-lg font-semibold text-zinc-100 leading-tight truncate">{ext.name}</h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-lg font-semibold text-zinc-100 leading-tight truncate">{ext.name}</h3>
+                {platforms && <OsIcons platforms={platforms} />}
+              </div>
               <div className="flex items-center gap-2 mt-1.5 text-xs text-zinc-600 flex-wrap">
                 <TypePill type={ext.type} />
                 {ext.version && <span className="font-mono text-zinc-500">v{ext.version}</span>}
@@ -184,6 +194,12 @@ export function ExtensionDrawer({
                 </p>
               </div>
             </div>
+          )}
+
+          {unsupported && (
+            <p className="mb-5 px-3 py-2.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-[11px] leading-5 text-amber-400">
+              {unsupported}. It cannot be installed or used on this computer.
+            </p>
           )}
 
           {/* Error */}
@@ -280,7 +296,7 @@ export function ExtensionDrawer({
                             {!variants && (
                               <NodeInstallControl
                                 state={state}
-                                disabled={disabled || isCorrupted}
+                                disabled={cannotInstall || isCorrupted}
                                 onInstall={() => onInstall(node, fullId)}
                                 onPause={() => onPauseDownload(fullId)}
                                 onResume={() => onInstall(node, fullId)}
@@ -332,7 +348,7 @@ export function ExtensionDrawer({
                                 <NodeInstallControl
                                   state={variantState}
                                   // One download per node: another variant waits for this one.
-                                  disabled={disabled || isCorrupted || Boolean(dl && !variantDl)}
+                                  disabled={cannotInstall || isCorrupted || Boolean(dl && !variantDl)}
                                   onInstall={() => onInstall(node, fullId, option.id)}
                                   onPause={() => onPauseDownload(fullId)}
                                   onResume={() => onInstall(node, fullId, option.id)}
@@ -428,7 +444,8 @@ export function ExtensionDrawer({
           ) : canDownload ? (
             <button
               onClick={() => onInstallAll(ext)}
-              disabled={disabled || installing}
+              disabled={cannotInstall || installing}
+              title={unsupported}
               className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-[9px] text-xs font-semibold bg-accent text-white hover:bg-accent-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span className="w-3.5 h-3.5">{ICONS.download}</span>
@@ -451,7 +468,7 @@ export function ExtensionDrawer({
           {canRepair && (
             <button
               onClick={handleRepair}
-              disabled={repairing || disabled}
+              disabled={repairing || cannotInstall}
               title="Repair — re-run the extension environment setup"
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[9px] text-xs font-medium border border-zinc-700/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
