@@ -78,6 +78,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # La configuration d'artefact SignPath vérifie que le nom et la version
+      # inscrits dans l'installeur correspondent à ceux de la demande.
+      - name: Read version
+        if: env.SIGNING_POLICY != ''
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Sign installer (SignPath)
         if: env.SIGNING_POLICY != ''
         # Figée sur un commit : l'action reçoit le jeton SignPath. La liste des
@@ -89,6 +97,8 @@ jobs:
           project-slug: modly
           signing-policy-slug: ${{ env.SIGNING_POLICY }}
           artifact-configuration-slug: installer-v1
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
           github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
           wait-for-completion: true
           # Laisse le temps d'approuver la signature dans SignPath.
