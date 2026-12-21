@@ -61,15 +61,24 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # La configuration d'artefact SignPath vérifie que le nom et la version
+      # inscrits dans l'installeur correspondent à ceux de la demande.
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Sign installer (SignPath, test certificate)
         id: signpath
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: modly
           signing-policy-slug: test-signing
           artifact-configuration-slug: installer-v1
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
           github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 1800
