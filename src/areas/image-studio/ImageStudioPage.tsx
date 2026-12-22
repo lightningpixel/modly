@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useAppStore } from '@shared/stores/appStore'
 import { useNavStore } from '@shared/stores/navStore'
 import { SUPPORTED_IMAGE_TYPES, saveImageToWorkspace, takePastedImage, useImageHandoff } from '@shared/utils/imageInput'
 import { mimeFromPath } from '@areas/workflows/nodes/imageUtils'
 import { fileNameOf, findByPath, useImageStudioStore, type StudioImage } from './imageStudioStore'
-import ImageOpsToolbar, { type ImageOpActivity, type ImageOpResult } from './ImageOpsToolbar'
+import ImageOpsToolbar, { type ImageOpActivity, type ImageOpFixRequest, type ImageOpResult } from './ImageOpsToolbar'
+import ImageChecksBanner from './ImageChecksBanner'
+import type { ImageCheckFix } from './imageChecks'
 import { modelViewCaption } from './imageOps'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
@@ -217,6 +219,20 @@ export default function ImageStudioPage(): JSX.Element {
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [optionsSlot, setOptionsSlot] = useState<HTMLDivElement | null>(null)
   const [overlaySlot, setOverlaySlot] = useState<HTMLDivElement | null>(null)
+  const [availableOpIds, setAvailableOpIds] = useState<string[]>([])
+  const [fixRequest, setFixRequest] = useState<ImageOpFixRequest | null>(null)
+  const nextFixId = useRef(1)
+
+  const handleCheckFix = useCallback((fix: ImageCheckFix) => {
+    if (fix.mode === 'open') {
+      setActiveTool(fix.opId)
+      return
+    }
+    setActiveTool(null)
+    setFixRequest({ id: nextFixId.current++, opId: fix.opId })
+  }, [])
+
+  const clearFixRequest = useCallback(() => setFixRequest(null), [])
 
   const selected = entries.find((e) => e.id === selectedId)
   const hasSelection = selected !== undefined
@@ -318,7 +334,8 @@ export default function ImageStudioPage(): JSX.Element {
 
         {selected && (
           <ImageOpsToolbar entries={entries} selected={selected} onResult={addResult} onActivity={setActivity}
-            activeTool={activeTool} onActiveToolChange={setActiveTool} optionsSlot={optionsSlot} overlaySlot={overlaySlot} />
+            activeTool={activeTool} onActiveToolChange={setActiveTool} optionsSlot={optionsSlot} overlaySlot={overlaySlot}
+            onOpsChange={setAvailableOpIds} fixRequest={fixRequest} onFixHandled={clearFixRequest} />
         )}
 
         <button type="button" onClick={browse} disabled={busy} title={busy ? 'Adding…' : 'Add image'} aria-label="Add image"
@@ -340,6 +357,15 @@ export default function ImageStudioPage(): JSX.Element {
 
       {/* The active tool's options; ImageOpsToolbar portals them in. Hidden while empty. */}
       <div ref={setOptionsSlot} className="relative flex shrink-0 flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 empty:hidden" />
+
+      {selected && (
+        <ImageChecksBanner
+          image={selected}
+          availableOpIds={availableOpIds}
+          busy={activity !== null}
+          onFix={handleCheckFix}
+        />
+      )}
 
       {selected
         ? <Canvas image={selected} activity={activity?.ids.includes(selected.id) ? activity.label : null}
