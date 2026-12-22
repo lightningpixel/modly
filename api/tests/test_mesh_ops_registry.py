@@ -29,6 +29,8 @@ class MeshOpsRegistryTests(unittest.TestCase):
                 "recenter",
                 "drop_to_ground",
                 "auto_orient",
+                "lay_flat_on_face",
+                "auto_orient_print",
                 "normalize_scale",
                 "set_real_scale",
                 "prepare_for_printing",

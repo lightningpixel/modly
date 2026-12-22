@@ -1,10 +1,12 @@
 import { Component, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, type ThreeEvent } from '@react-three/fiber'
 import { Environment, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import { useAppStore } from '@shared/stores/appStore'
 import { useNavStore } from '@shared/stores/navStore'
+import { useApi } from '@shared/hooks/useApi'
+import { apiErrorMessage, isMeshUpdate, meshPathFromUrl } from '@areas/generate/meshEditPanel'
 import type { ProjectedAssetLibraryEntry } from '@areas/generate/assetLibraryProjection'
 import { getDefaultAssetLibraryService } from '@areas/generate/assetLibraryService'
 import {
@@ -35,6 +37,13 @@ import {
 } from './printBed'
 import { slicerSourceToken } from '@areas/generate/orcaSlicerLink'
 import { usePrintStore } from './printStore'
+import {
+  formatAutoOrientSummary,
+  isFaceClick,
+  normalizeFaceNormal,
+  printUndoState,
+  type FaceNormalParams,
+} from './printOrientation'
 import { disposeObject, groundPlacement } from '@shared/three/meshScene'
 
 const PRINTER_STORAGE_KEY = 'modly.print.printer'
@@ -103,10 +112,12 @@ function BuildPlate({ volume, fits }: { volume: BuildVolume, fits: boolean }): J
 }
 
 /** The model at its printed size, centred on the plate and resting on it. */
-function PlacedModel({ url, mmPerUnit, onSize }: {
+function PlacedModel({ url, mmPerUnit, pickFace, onSize, onPickFace }: {
   url: string
   mmPerUnit: number
+  pickFace: boolean
   onSize: (size: Size3) => void
+  onPickFace: (normal: FaceNormalParams) => void
 }): JSX.Element {
   const { scene } = useGLTF(url)
 
@@ -123,10 +134,19 @@ function PlacedModel({ url, mmPerUnit, onSize }: {
     disposeObject(scene)
   }, [url, scene])
 
+  const handleClick = useCallback((event: ThreeEvent<MouseEvent>) => {
+    if (!pickFace || !isFaceClick(event.delta) || !event.face) return
+    event.stopPropagation()
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(event.object.matrixWorld)
+    const worldNormal = event.face.normal.clone().applyMatrix3(normalMatrix).normalize()
+    const normalized = normalizeFaceNormal({ x: worldNormal.x, y: worldNormal.y, z: worldNormal.z })
+    if (normalized) onPickFace(normalized)
+  }, [pickFace, onPickFace])
+
   return (
     <group scale={mmPerUnit}>
       <group position={placement.offset}>
-        <primitive object={scene} />
+        <primitive object={scene} onClick={handleClick} />
       </group>
     </group>
   )
@@ -145,13 +165,15 @@ class ModelBoundary extends Component<{ children: ReactNode, resetKey: string, o
   render(): ReactNode { return this.state.failed ? null : this.props.children }
 }
 
-function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
+function PlateScene({ volume, modelUrl, mmPerUnit, fits, pickFace, onSize, onPickFace, onError }: {
   volume: BuildVolume
   modelUrl: string | null
   /** Null until the print scale is known: the model is not placed before. */
   mmPerUnit: number | null
   fits: boolean
+  pickFace: boolean
   onSize: (size: Size3) => void
+  onPickFace: (normal: FaceNormalParams) => void
   onError: () => void
 }): JSX.Element {
   const span = Math.max(volume.width, volume.depth, volume.height)
@@ -160,6 +182,7 @@ function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
       camera={{ position: [span * 0.9, span * 0.85, span * 1.25], fov: 45, near: 1, far: span * 40 }}
       dpr={[1, 2]}
       gl={{ antialias: true, outputColorSpace: THREE.SRGBColorSpace }}
+      style={{ cursor: pickFace ? 'crosshair' : undefined }}
     >
       <color attach="background" args={['#18181b']} />
       <ambientLight intensity={0.5} />
@@ -174,7 +197,7 @@ function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
       {modelUrl && mmPerUnit !== null && (
         <ModelBoundary resetKey={modelUrl} onError={onError}>
           <Suspense fallback={null}>
-            <PlacedModel key={modelUrl} url={modelUrl} mmPerUnit={mmPerUnit} onSize={onSize} />
+            <PlacedModel key={modelUrl} url={modelUrl} mmPerUnit={mmPerUnit} pickFace={pickFace} onSize={onSize} onPickFace={onPickFace} />
           </Suspense>
         </ModelBoundary>
       )}
@@ -224,9 +247,18 @@ function VolumeInput({ label, value, onChange }: { label: string, value: number,
 export default function PrintPage(): JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const currentJob = useAppStore((s) => s.currentJob)
+  const meshHistory = useAppStore((s) => s.meshHistory)
+  const applyMeshEdit = useAppStore((s) => s.applyMeshEdit)
+  const undoMesh = useAppStore((s) => s.undoMesh)
+  const redoMesh = useAppStore((s) => s.redoMesh)
   const navigate = useNavStore((s) => s.navigate)
   const source = usePrintStore((s) => s.source)
+  const libraryHistory = usePrintStore((s) => s.libraryHistory)
   const setSource = usePrintStore((s) => s.setSource)
+  const applyLibraryEdit = usePrintStore((s) => s.applyLibraryEdit)
+  const undoLibrary = usePrintStore((s) => s.undoLibrary)
+  const redoLibrary = usePrintStore((s) => s.redoLibrary)
+  const { runMeshOp } = useApi()
   const service = useMemo(() => getDefaultAssetLibraryService(), [])
 
   const [printer, setPrinter] = useState<PrinterChoice>(readStoredPrinter)
@@ -235,6 +267,10 @@ export default function PrintPage(): JSX.Element {
   const [modelSize, setModelSize] = useState<{ modelUrl: string, size: Size3 } | null>(null)
   const [scale, setScale] = useState<{ modelUrl: string, value: PrintScale } | null>(null)
   const [error, setError] = useState<ModelError | null>(null)
+  const [pickFace, setPickFace] = useState(false)
+  const [orienting, setOrienting] = useState(false)
+  const [orientNotice, setOrientNotice] = useState<string | null>(null)
+  const [orientError, setOrientError] = useState<ModelError | null>(null)
   // A library asset opens asynchronously: only the latest choice may apply.
   const [sourceGuard] = useState(createLatestGuard)
 
@@ -266,6 +302,8 @@ export default function PrintPage(): JSX.Element {
   async function chooseSource(value: string) {
     const ticket = sourceGuard.take()
     setError(null)
+    setOrientNotice(null)
+    setPickFace(false)
     if (value === 'current') { setSource({ kind: 'current' }); return }
     const entry = assets.find((a) => a.id === value)
     if (!entry) return
@@ -300,11 +338,101 @@ export default function PrintPage(): JSX.Element {
     if (modelUrl) setModelSize({ modelUrl, size })
   }, [modelUrl])
 
+  const undoState = printUndoState(source.kind, meshHistory, libraryHistory)
+
+  const handleUndo = useCallback(() => {
+    if (orienting) return
+    setPickFace(false)
+    setOrientNotice(null)
+    if (source.kind === 'library') undoLibrary()
+    else undoMesh()
+  }, [orienting, source.kind, undoLibrary, undoMesh])
+
+  const handleRedo = useCallback(() => {
+    if (orienting) return
+    setPickFace(false)
+    setOrientNotice(null)
+    if (source.kind === 'library') redoLibrary()
+    else redoMesh()
+  }, [orienting, source.kind, redoLibrary, redoMesh])
+
+  // Escape exits face-pick mode; Ctrl/Cmd+Z and Shift+Z / Ctrl+Y undo/redo orientation edits.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const inField = Boolean(
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable),
+      )
+      if (event.key === 'Escape' && pickFace) {
+        event.preventDefault()
+        setPickFace(false)
+        return
+      }
+      if (inField) return
+      const mod = event.ctrlKey || event.metaKey
+      if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) handleRedo()
+        else handleUndo()
+      } else if (mod && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        handleRedo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pickFace, handleUndo, handleRedo])
+
+  // Clear pick mode if the model disappears.
+  useEffect(() => {
+    if (!modelUrl) setPickFace(false)
+  }, [modelUrl])
+
+  const runOrientationOp = useCallback(async (
+    opId: 'lay_flat_on_face' | 'auto_orient_print',
+    params: Record<string, unknown>,
+  ) => {
+    if (!modelUrl || !sourceUrl || orienting) return
+    const startSourceUrl = sourceUrl
+    const startModelUrl = modelUrl
+    setPickFace(false)
+    setOrienting(true)
+    setOrientError(null)
+    setOrientNotice(null)
+    try {
+      const response = await runMeshOp(opId, meshPathFromUrl(startSourceUrl), params)
+      const latestSource = usePrintStore.getState().source
+      const latestCurrentUrl = useAppStore.getState().currentJob?.outputUrl ?? null
+      const latestSourceUrl = latestSource.kind === 'library' ? latestSource.url : latestCurrentUrl
+      if (latestSourceUrl !== startSourceUrl) return
+
+      if (isMeshUpdate(response)) {
+        if (latestSource.kind === 'library') applyLibraryEdit(response.url)
+        else applyMeshEdit(response.url)
+      }
+      setOrientNotice(
+        opId === 'auto_orient_print'
+          ? formatAutoOrientSummary(response)
+          : 'Laid selected face flat on the build plate.',
+      )
+    } catch (err) {
+      setOrientError({ modelUrl: startModelUrl, message: apiErrorMessage(err) })
+    } finally {
+      setOrienting(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runMeshOp is created per render
+  }, [modelUrl, sourceUrl, orienting, applyLibraryEdit, applyMeshEdit])
+
+  const handlePickFace = useCallback((normal: FaceNormalParams) => {
+    void runOrientationOp('lay_flat_on_face', { ...normal })
+  }, [runOrientationOp])
+
   const printScale = scale?.modelUrl === modelUrl ? scale.value : null
   const sizeUnits = modelSize?.modelUrl === modelUrl ? modelSize.size : null
   const measured = printScale && sizeUnits
     ? { size: modelSizeMm(sizeUnits, printScale.mmPerUnit), calibrated: printScale.calibrated }
     : null
+  const activeOrientError = errorForModel(orientError, modelUrl)
 
   const volume = resolveBuildVolume(printer)
   const fit = measured ? checkFit(measured.size, volume) : null
@@ -381,6 +509,66 @@ export default function PrintPage(): JSX.Element {
             )}
           </Section>
         )}
+        {modelUrl && (
+          <Section title="Orientation">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                aria-pressed={pickFace}
+                disabled={orienting}
+                onClick={() => { setOrientError(null); setPickFace((v) => !v) }}
+                className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  pickFace
+                    ? 'border-accent bg-accent/20 text-accent-light'
+                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-zinc-700 hover:text-zinc-100'
+                }`}
+              >
+                {pickFace ? 'Cancel pick' : 'Lay flat'}
+              </button>
+              <button
+                type="button"
+                disabled={orienting}
+                onClick={() => { void runOrientationOp('auto_orient_print', {}) }}
+                className="flex-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-dark disabled:opacity-50"
+              >
+                {orienting ? 'Orienting…' : 'Auto-orient'}
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={orienting || !undoState.canUndo}
+                title="Undo orientation change (Ctrl/Cmd+Z)"
+                className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+              >
+                Undo{undoState.undoCount > 0 ? ` (${undoState.undoCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={orienting || !undoState.canRedo}
+                title="Redo orientation change (Ctrl/Cmd+Shift+Z)"
+                className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+              >
+                Redo{undoState.redoCount > 0 ? ` (${undoState.redoCount})` : ''}
+              </button>
+            </div>
+            {pickFace && (
+              <p className="text-[11px] text-accent-light">Click any face on the model to lay it flat on the plate.</p>
+            )}
+            {orientNotice && (
+              <p role="status" className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5 text-[11px] text-zinc-300">
+                {orientNotice}
+              </p>
+            )}
+            {activeOrientError && (
+              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-1.5 text-[11px] text-red-200">
+                {activeOrientError}
+              </p>
+            )}
+          </Section>
+        )}
       </aside>
 
       <div className="relative min-w-0 flex-1 bg-surface-400">
@@ -389,9 +577,16 @@ export default function PrintPage(): JSX.Element {
           modelUrl={modelUrl}
           mmPerUnit={printScale?.mmPerUnit ?? null}
           fits={fit?.fits ?? true}
+          pickFace={pickFace}
           onSize={onSize}
+          onPickFace={handlePickFace}
           onError={() => setError({ modelUrl, message: 'The model could not be loaded.' })}
         />
+        {pickFace && modelUrl && (
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-lg border border-accent/50 bg-zinc-950/85 px-3 py-1.5 text-xs font-medium text-accent-light shadow-lg">
+            Click a face on the model to lay it flat · Esc to cancel
+          </div>
+        )}
         {!modelUrl && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
             <p className="text-sm font-medium text-zinc-300">No model to print</p>
