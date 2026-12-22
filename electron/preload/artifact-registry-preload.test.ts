@@ -89,3 +89,26 @@ test('preload resolves dropped file paths through Electron webUtils', () => {
   assert.deepEqual(files, [file])
   assert.deepEqual(calls, [])
 })
+
+test('preload exposes system gpuInfo and diskSpace channels', async () => {
+  const calls: Array<{ channel: string, payload?: unknown }> = []
+  const api = createElectronApi({
+    invoke: async (channel: string, payload?: unknown) => {
+      calls.push({ channel, payload })
+      return null
+    },
+    send: () => undefined,
+    on: () => undefined,
+    removeAllListeners: () => undefined,
+  }, { setZoomFactor: () => undefined }, { getPathForFile: () => '' })
+
+  await api.system.gpuInfo()
+  await api.system.diskSpace('models')
+  await api.system.diskSpace('workspace')
+
+  assert.deepEqual(calls, [
+    { channel: 'system:gpuInfo', payload: undefined },
+    { channel: 'system:diskSpace', payload: 'models' },
+    { channel: 'system:diskSpace', payload: 'workspace' },
+  ])
+})

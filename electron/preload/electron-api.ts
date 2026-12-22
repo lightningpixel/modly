@@ -65,6 +65,12 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
       /** VRAM in bytes of the largest NVIDIA GPU; null without NVIDIA, on macOS, or when a sample timed out. */
       gpuMemory: (): Promise<{ total: number; used: number; available: number; name: string } | null> =>
         ipcRenderer.invoke('system:gpuMemory') as Promise<{ total: number; used: number; available: number; name: string } | null>,
+      /** Detected compute accelerator from gpu-detect.ts (CUDA / ROCm / MPS / CPU). */
+      gpuInfo: (): Promise<{ accelerator: 'cuda' | 'rocm' | 'mps' | 'cpu'; sm: number; cudaVersion: number; gfxTarget?: string }> =>
+        ipcRenderer.invoke('system:gpuInfo') as Promise<{ accelerator: 'cuda' | 'rocm' | 'mps' | 'cpu'; sm: number; cudaVersion: number; gfxTarget?: string }>,
+      /** Free and total bytes on the volume holding the models or workspace directory. */
+      diskSpace: (kind: 'models' | 'workspace' = 'models'): Promise<{ path: string; free: number; total: number } | null> =>
+        ipcRenderer.invoke('system:diskSpace', kind) as Promise<{ path: string; free: number; total: number } | null>,
     },
 
     // Python / FastAPI bridge
