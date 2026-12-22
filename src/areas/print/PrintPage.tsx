@@ -5,6 +5,9 @@ import { Environment, Lightformer, OrbitControls, useGLTF } from '@react-three/d
 import * as THREE from 'three'
 import { useAppStore } from '@shared/stores/appStore'
 import { useNavStore } from '@shared/stores/navStore'
+import { useApi } from '@shared/hooks/useApi'
+import { redoDepth, undoDepth } from '@shared/stores/meshHistory'
+import { apiErrorMessage, isMeshUpdate, meshPathFromUrl } from '@areas/generate/meshEditPanel'
 import type { ProjectedAssetLibraryEntry } from '@areas/generate/assetLibraryProjection'
 import { getDefaultAssetLibraryService } from '@areas/generate/assetLibraryService'
 import {
@@ -23,6 +26,7 @@ import {
   describeOverflow,
   errorForModel,
   isGlbUrl,
+  formatMm,
   formatVolume,
   modelSizeMm,
   parsePrintScale,
@@ -35,6 +39,19 @@ import {
 } from './printBed'
 import { slicerSourceToken } from '@areas/generate/orcaSlicerLink'
 import { usePrintStore } from './printStore'
+import {
+  MAX_PRINT_SIZE_MM,
+  MIN_PRINT_SIZE_MM,
+  PRINT_SIZE_AXES,
+  axisExtentMm,
+  fitToPlatePlan,
+  formatEditableMm,
+  isTargetSizeUnchanged,
+  previewScaledVolume,
+  setRealScaleParams,
+  uniformScaleFactor,
+  type PrintSizeAxis,
+} from './printSizing'
 import { disposeObject, groundPlacement } from '@shared/three/meshScene'
 
 const PRINTER_STORAGE_KEY = 'modly.print.printer'
@@ -102,10 +119,52 @@ function BuildPlate({ volume, fits }: { volume: BuildVolume, fits: boolean }): J
   )
 }
 
+/** Live 3D bounding-box wireframe around the model in millimetres (T-H3). */
+function ModelBoundingBox({ size, fits }: { size: BuildVolume, fits: boolean }): JSX.Element {
+  const { boxEdges, xLine, zLine, yLine } = useMemo(() => {
+    const w = Math.max(size.width, 0.01)
+    const h = Math.max(size.height, 0.01)
+    const d = Math.max(size.depth, 0.01)
+    const seg = (pts: number[]) => {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+      return g
+    }
+    const hw = w / 2
+    const hd = d / 2
+    return {
+      boxEdges: new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
+      // Width (X) along the front-bottom edge, Depth (Z) along the right-bottom edge, Height (Y) along the front-left edge.
+      xLine: seg([-hw, 0.15, hd, hw, 0.15, hd]),
+      zLine: seg([hw, 0.15, -hd, hw, 0.15, hd]),
+      yLine: seg([-hw, 0, hd, -hw, h, hd]),
+    }
+  }, [size.width, size.height, size.depth])
+
+  useEffect(() => () => {
+    boxEdges.dispose()
+    xLine.dispose()
+    zLine.dispose()
+    yLine.dispose()
+  }, [boxEdges, xLine, zLine, yLine])
+
+  return (
+    <group>
+      <lineSegments geometry={boxEdges} position={[0, size.height / 2, 0]}>
+        <lineBasicMaterial color={fits ? '#8b5cf6' : '#f87171'} transparent opacity={0.45} />
+      </lineSegments>
+      <lineSegments geometry={xLine}><lineBasicMaterial color="#f87171" /></lineSegments>
+      <lineSegments geometry={zLine}><lineBasicMaterial color="#60a5fa" /></lineSegments>
+      <lineSegments geometry={yLine}><lineBasicMaterial color="#34d399" /></lineSegments>
+    </group>
+  )
+}
+
 /** The model at its printed size, centred on the plate and resting on it. */
-function PlacedModel({ url, mmPerUnit, onSize }: {
+function PlacedModel({ url, mmPerUnit, previewScale, onSize }: {
   url: string
   mmPerUnit: number
+  previewScale: number
   onSize: (size: Size3) => void
 }): JSX.Element {
   const { scene } = useGLTF(url)
@@ -124,7 +183,7 @@ function PlacedModel({ url, mmPerUnit, onSize }: {
   }, [url, scene])
 
   return (
-    <group scale={mmPerUnit}>
+    <group scale={mmPerUnit * previewScale}>
       <group position={placement.offset}>
         <primitive object={scene} />
       </group>
@@ -145,11 +204,15 @@ class ModelBoundary extends Component<{ children: ReactNode, resetKey: string, o
   render(): ReactNode { return this.state.failed ? null : this.props.children }
 }
 
-function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
+function PlateScene({ volume, modelUrl, mmPerUnit, previewScale, bboxSize, showDimensions, fits, onSize, onError }: {
   volume: BuildVolume
   modelUrl: string | null
   /** Null until the print scale is known: the model is not placed before. */
   mmPerUnit: number | null
+  /** Live preview multiplier while typing a target mm size (1 when idle). */
+  previewScale: number
+  bboxSize: BuildVolume | null
+  showDimensions: boolean
   fits: boolean
   onSize: (size: Size3) => void
   onError: () => void
@@ -174,9 +237,12 @@ function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
       {modelUrl && mmPerUnit !== null && (
         <ModelBoundary resetKey={modelUrl} onError={onError}>
           <Suspense fallback={null}>
-            <PlacedModel key={modelUrl} url={modelUrl} mmPerUnit={mmPerUnit} onSize={onSize} />
+            <PlacedModel key={modelUrl} url={modelUrl} mmPerUnit={mmPerUnit} previewScale={previewScale} onSize={onSize} />
           </Suspense>
         </ModelBoundary>
+      )}
+      {modelUrl && showDimensions && bboxSize && (
+        <ModelBoundingBox size={bboxSize} fits={fits} />
       )}
 
       <OrbitControls
@@ -224,9 +290,18 @@ function VolumeInput({ label, value, onChange }: { label: string, value: number,
 export default function PrintPage(): JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const currentJob = useAppStore((s) => s.currentJob)
+  const meshHistory = useAppStore((s) => s.meshHistory)
+  const applyMeshEdit = useAppStore((s) => s.applyMeshEdit)
+  const undoMesh = useAppStore((s) => s.undoMesh)
+  const redoMesh = useAppStore((s) => s.redoMesh)
   const navigate = useNavStore((s) => s.navigate)
   const source = usePrintStore((s) => s.source)
+  const libraryHistory = usePrintStore((s) => s.libraryHistory)
   const setSource = usePrintStore((s) => s.setSource)
+  const applyLibraryEdit = usePrintStore((s) => s.applyLibraryEdit)
+  const undoLibrary = usePrintStore((s) => s.undoLibrary)
+  const redoLibrary = usePrintStore((s) => s.redoLibrary)
+  const { runMeshOp } = useApi()
   const service = useMemo(() => getDefaultAssetLibraryService(), [])
 
   const [printer, setPrinter] = useState<PrinterChoice>(readStoredPrinter)
@@ -235,6 +310,11 @@ export default function PrintPage(): JSX.Element {
   const [modelSize, setModelSize] = useState<{ modelUrl: string, size: Size3 } | null>(null)
   const [scale, setScale] = useState<{ modelUrl: string, value: PrintScale } | null>(null)
   const [error, setError] = useState<ModelError | null>(null)
+  const [sizeAxis, setSizeAxis] = useState<PrintSizeAxis>('longest')
+  const [targetMmInput, setTargetMmInput] = useState<string>('')
+  const [showDimensions, setShowDimensions] = useState<boolean>(true)
+  const [resizing, setResizing] = useState<boolean>(false)
+  const [resizeError, setResizeError] = useState<ModelError | null>(null)
   // A library asset opens asynchronously: only the latest choice may apply.
   const [sourceGuard] = useState(createLatestGuard)
 
@@ -302,12 +382,91 @@ export default function PrintPage(): JSX.Element {
 
   const printScale = scale?.modelUrl === modelUrl ? scale.value : null
   const sizeUnits = modelSize?.modelUrl === modelUrl ? modelSize.size : null
-  const measured = printScale && sizeUnits
-    ? { size: modelSizeMm(sizeUnits, printScale.mmPerUnit), calibrated: printScale.calibrated }
-    : null
+  const measured = useMemo(
+    () => (printScale && sizeUnits
+      ? { size: modelSizeMm(sizeUnits, printScale.mmPerUnit), calibrated: printScale.calibrated }
+      : null),
+    [printScale, sizeUnits],
+  )
+
+  // Keep the target mm input synchronized when the model or selected axis changes.
+  useEffect(() => {
+    if (!measured) { setTargetMmInput(''); return }
+    setTargetMmInput(formatEditableMm(axisExtentMm(measured.size, sizeAxis)))
+  }, [modelUrl, measured, sizeAxis])
+
+  const parsedTargetMm = Number(targetMmInput)
+  const previewScale = measured && Number.isFinite(parsedTargetMm) && parsedTargetMm > 0
+    ? (uniformScaleFactor(measured.size, sizeAxis, parsedTargetMm) ?? 1)
+    : 1
+  const displayedSize = measured && Number.isFinite(parsedTargetMm) && parsedTargetMm > 0
+    ? (previewScaledVolume(measured.size, sizeAxis, parsedTargetMm) ?? measured.size)
+    : (measured?.size ?? null)
 
   const volume = resolveBuildVolume(printer)
-  const fit = measured ? checkFit(measured.size, volume) : null
+  const fit = displayedSize ? checkFit(displayedSize, volume) : null
+  const activeResizeError = errorForModel(resizeError, modelUrl)
+
+  const activeHistory = source.kind === 'library' ? libraryHistory : meshHistory
+  const canUndo = undoDepth(activeHistory) > 0
+  const canRedo = redoDepth(activeHistory) > 0
+
+  const handleUndo = useCallback(() => {
+    if (resizing) return
+    if (source.kind === 'library') undoLibrary()
+    else undoMesh()
+  }, [resizing, source.kind, undoLibrary, undoMesh])
+
+  const handleRedo = useCallback(() => {
+    if (resizing) return
+    if (source.kind === 'library') redoLibrary()
+    else redoMesh()
+  }, [resizing, source.kind, redoLibrary, redoMesh])
+
+  const applyScale = useCallback(async (axis: PrintSizeAxis, targetMm: number) => {
+    if (!modelUrl || !sourceUrl || resizing) return
+    const params = setRealScaleParams(axis, targetMm)
+    if (!params) return
+    const startSourceUrl = sourceUrl
+    const startModelUrl = modelUrl
+    setResizing(true)
+    setResizeError(null)
+    try {
+      const response = await runMeshOp('set_real_scale', meshPathFromUrl(startSourceUrl), params)
+      const latestSource = usePrintStore.getState().source
+      const latestCurrentUrl = useAppStore.getState().currentJob?.outputUrl ?? null
+      const latestSourceUrl = latestSource.kind === 'library' ? latestSource.url : latestCurrentUrl
+      if (latestSourceUrl !== startSourceUrl) return
+      if (isMeshUpdate(response)) {
+        if (latestSource.kind === 'library') applyLibraryEdit(response.url)
+        else applyMeshEdit(response.url)
+      }
+    } catch (err) {
+      setResizeError({ modelUrl: startModelUrl, message: apiErrorMessage(err) })
+    } finally {
+      setResizing(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runMeshOp is created per render
+  }, [modelUrl, sourceUrl, resizing, applyLibraryEdit, applyMeshEdit])
+
+  const handleApplyTargetSize = useCallback(() => {
+    if (!measured) return
+    void applyScale(sizeAxis, parsedTargetMm)
+  }, [measured, applyScale, sizeAxis, parsedTargetMm])
+
+  const handleFitToPlate = useCallback(() => {
+    if (!measured) return
+    const plan = fitToPlatePlan(measured.size, volume)
+    if (!plan) return
+    void applyScale(plan.axis, plan.sizeMm)
+  }, [measured, volume, applyScale])
+
+  const canApplySize = Boolean(
+    measured &&
+    !resizing &&
+    setRealScaleParams(sizeAxis, parsedTargetMm) !== null &&
+    !isTargetSizeUnchanged(measured.size, sizeAxis, parsedTargetMm, measured.calibrated),
+  )
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -362,21 +521,119 @@ export default function PrintPage(): JSX.Element {
           <p className="text-[11px] text-zinc-500">Build volume: {formatVolume(volume)}</p>
         </Section>
 
-        {measured && fit && (
+        {measured && displayedSize && fit && (
           <Section title="Size">
-            <p className="text-xs text-zinc-200">{formatVolume(measured.size)}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs tabular-nums text-zinc-200">{formatVolume(displayedSize)}</p>
+              <button
+                type="button"
+                aria-pressed={showDimensions}
+                onClick={() => setShowDimensions((v) => !v)}
+                className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                  showDimensions
+                    ? 'border-accent/50 bg-accent/15 text-accent-light'
+                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Box
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex gap-2">
+                <select
+                  aria-label="Axis to size"
+                  value={sizeAxis}
+                  disabled={resizing}
+                  onChange={(event) => setSizeAxis(event.target.value as PrintSizeAxis)}
+                  className={`${FIELD} flex-1`}
+                >
+                  {PRINT_SIZE_AXES.map((axis) => (
+                    <option key={axis.id} value={axis.id}>{axis.label}</option>
+                  ))}
+                </select>
+                <div className="relative w-24 shrink-0">
+                  <input
+                    aria-label="Target size in millimetres"
+                    type="number"
+                    min={MIN_PRINT_SIZE_MM}
+                    max={MAX_PRINT_SIZE_MM}
+                    step={1}
+                    value={targetMmInput}
+                    disabled={resizing}
+                    onChange={(event) => setTargetMmInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && canApplySize) {
+                        event.preventDefault()
+                        handleApplyTargetSize()
+                      }
+                    }}
+                    className={`${FIELD} pr-7 tabular-nums`}
+                  />
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500">mm</span>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleApplyTargetSize}
+                  disabled={!canApplySize}
+                  className="flex-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-dark disabled:opacity-40"
+                >
+                  {resizing ? 'Scaling…' : 'Apply size'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFitToPlate}
+                  disabled={resizing}
+                  title="Uniformly scale to fill the selected printer's build volume"
+                  className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+                >
+                  Fit to plate
+                </button>
+              </div>
+
+              {(canUndo || canRedo) && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={resizing || !canUndo}
+                    className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedo}
+                    disabled={resizing || !canRedo}
+                    className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
+                  >
+                    Redo
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activeResizeError && (
+              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-1.5 text-[11px] text-red-200">
+                {activeResizeError}
+              </p>
+            )}
+
             {fit.fits ? (
               <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
                 Fits the build volume.
               </p>
             ) : (
               <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-1.5 text-[11px] text-red-200">
-                {describeOverflow(measured.size, volume, fit.over)}
+                {describeOverflow(displayedSize, volume, fit.over)}
               </p>
             )}
             {!measured.calibrated && (
               <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-                <b>Provisional size.</b> This model has no real size yet, so it is shown at the size the slicer would get. Set a real size with <b>Set Real Size</b> in Generate's Edit panel.
+                <b>Provisional size.</b> Set a target size above or click <b>Fit to plate</b> to bake a calibrated real size for export and slicing.
               </p>
             )}
           </Section>
@@ -388,10 +645,23 @@ export default function PrintPage(): JSX.Element {
           volume={volume}
           modelUrl={modelUrl}
           mmPerUnit={printScale?.mmPerUnit ?? null}
+          previewScale={previewScale}
+          bboxSize={displayedSize}
+          showDimensions={showDimensions}
           fits={fit?.fits ?? true}
           onSize={onSize}
           onError={() => setError({ modelUrl, message: 'The model could not be loaded.' })}
         />
+        {modelUrl && displayedSize && showDimensions && (
+          <div
+            aria-label="Live model dimensions"
+            className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-[11px] tabular-nums text-zinc-200 backdrop-blur-sm"
+          >
+            <span><span className="font-semibold text-red-400">W</span> {formatMm(displayedSize.width)} mm</span>
+            <span><span className="font-semibold text-blue-400">D</span> {formatMm(displayedSize.depth)} mm</span>
+            <span><span className="font-semibold text-emerald-400">H</span> {formatMm(displayedSize.height)} mm</span>
+          </div>
+        )}
         {!modelUrl && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
             <p className="text-sm font-medium text-zinc-300">No model to print</p>

@@ -232,6 +232,13 @@ class RealScaleEndToEndTests(unittest.TestCase):
         # Y-up to Z-up for the slicer.
         np.testing.assert_allclose(self._slicer_extents("real.glb"), [300, 75, 150], atol=1e-3)
 
+    def test_setting_height_in_mm_measures_exact_height_in_slicer(self) -> None:
+        self._run("set_real_scale", "raw.glb", "tall.glb", size=120, unit="mm", dimension="y")
+
+        self.assertTrue(is_calibrated(self.workspace / "tall.glb"))
+        # raw.glb is 2:1:0.5 (X:Y:Z); height (Y) = 120 mm -> slicer Z = 120 mm, X = 240 mm, Y = 60 mm.
+        np.testing.assert_allclose(self._slicer_extents("tall.glb"), [240, 60, 120], atol=1e-3)
+
     def test_repair_and_smooth_keep_the_declared_size(self) -> None:
         # A sphere: smoothing a box would round its corners off.
         trimesh.creation.icosphere(subdivisions=3).export(str(self.workspace / "sphere.glb"))
