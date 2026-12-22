@@ -343,7 +343,7 @@ export default function ImageStudioPage(): JSX.Element {
 
       {selected
         ? <Canvas image={selected} activity={activity?.ids.includes(selected.id) ? activity.label : null}
-            hideToggles={activeTool === 'crop'} onOverlaySlot={setOverlaySlot} />
+            hideToggles={activeTool === 'crop' || activeTool === 'edit_mask'} onOverlaySlot={setOverlaySlot} />
         : <EmptyCanvas busy={busy} onBrowse={browse} />}
 
       {entries.length > 0 && (

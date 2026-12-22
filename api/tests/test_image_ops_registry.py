@@ -56,7 +56,7 @@ def make_op(requirements=(), fn=None) -> ImageOp:
 class ImageOpsRegistryTests(unittest.TestCase):
     def test_builtin_metadata_is_serializable(self) -> None:
         described = image_ops_registry.describe()
-        self.assertEqual([d["id"] for d in described], ["crop", "remove_background", "auto_frame"])
+        self.assertEqual([d["id"] for d in described], ["crop", "remove_background", "edit_mask", "auto_frame"])
         op = described[1]
         self.assertEqual(op["label"], "Remove background")
         self.assertEqual(

@@ -32,6 +32,11 @@ def _validate_param(parameter_id: str, value: Any, schema: Mapping[str, Any]) ->
             raise TypeError(f"Parameter {parameter_id!r} must be a boolean")
         return value
 
+    if param_type == "string":
+        if not isinstance(value, str):
+            raise TypeError(f"Parameter {parameter_id!r} must be a string")
+        return value
+
     if param_type == "select":
         allowed = {option["value"] for option in schema.get("options", [])}
         if allowed and value not in allowed:

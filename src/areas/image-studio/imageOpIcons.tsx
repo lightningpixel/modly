@@ -6,6 +6,8 @@ const PATHS: Record<string, string> = {
   crop: 'M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14',
   // A subject cut out of a dashed backdrop.
   remove_background: 'M4 4h2M10 4h4M18 4h2v2M20 10v4M20 18v2h-2M14 20h-4M6 20H4v-2M4 14v-4M4 6V4M12 8a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM7.5 17.5a4.5 4.5 0 0 1 9 0',
+  // Paintbrush for refining keep/erase masks.
+  edit_mask: 'M18.37 2.63a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.37-9.37zM9 14.5A3.5 3.5 0 0 0 5.5 18c0 1.38-1.5 2-2.5 2 1.25 1.25 3.05 2 5 2a4 4 0 0 0 4-4',
   // Viewfinder corners around a centred square.
   auto_frame: 'M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M9 9h6v6H9z',
 }
