@@ -11,6 +11,7 @@ import type { RunRecord, RunRecordPage, RunStatus } from '@shared/types/runs'
 import { useInputPreview } from './inputPreview'
 import {
   buildQueueSections,
+  findQueueRow,
   formatDuration,
   formatStepLabel,
   isFinishedStatus,
@@ -18,6 +19,7 @@ import {
   rowFromRecord,
   runElapsedSeconds,
   runOpenTarget,
+  shouldExpandQueueRow,
   type ModelNameResolver,
   type QueueRow,
 } from './queueModel'
@@ -110,7 +112,7 @@ function useRunHistory(apiUrl: string, open: boolean) {
     return [...polled, ...older.filter((r) => !ids.has(r.id))]
   }, [polled, older])
 
-  return { records, hasMore: total > polled.length + older.length, loaded, error, loadingMore, loadMore }
+  return { records, hasMore: total > polled.length + older.length, loaded, error, loadingMore, loadMore, refresh }
 }
 
 /** A workflow run's child runs (its model generations), re-fetched while it runs. */
@@ -313,14 +315,37 @@ function ChildRuns({ row, apiUrl, resolveModel, now }: { row: QueueRow, apiUrl: 
   )
 }
 
-function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: number, apiUrl: string, resolveModel: ModelNameResolver }): JSX.Element {
+function RunCard({ row, now, apiUrl, resolveModel, focusToken = 0 }: {
+  row: QueueRow
+  now: number
+  apiUrl: string
+  resolveModel: ModelNameResolver
+  /** Incremented whenever a notification click targets this run. */
+  focusToken?: number
+}): JSX.Element {
   const [expanded, setExpanded] = useState(false)
-  const expandable = row.kind === 'workflow'
+  const cardRef = useRef<HTMLLIElement>(null)
+  const expandable = shouldExpandQueueRow(row)
   const summary = stepSummary(row)
   const failed = row.status === 'error' && !row.current
   const finished = isFinishedStatus(row.status)
+
+  useEffect(() => {
+    if (focusToken <= 0) return
+    if (expandable) setExpanded(true)
+    cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [focusToken, expandable])
+
   return (
-    <li className="rounded-lg border border-zinc-800 bg-zinc-900/50 transition-colors hover:border-zinc-700">
+    <li
+      ref={cardRef}
+      data-run-id={row.id}
+      className={`rounded-lg border bg-zinc-900/50 transition-colors ${
+        focusToken > 0
+          ? 'border-accent/60 ring-1 ring-accent/40'
+          : 'border-zinc-800 hover:border-zinc-700'
+      }`}
+    >
       <div
         className={`flex items-center gap-2.5 px-2.5 py-2 ${expandable ? 'cursor-pointer' : ''}`}
         onClick={expandable ? () => setExpanded((v) => !v) : undefined}
@@ -383,13 +408,14 @@ function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: numbe
   )
 }
 
-function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
+function Section({ title, rows, empty, now, apiUrl, resolveModel, focusedRun, footer }: {
   title: string
   rows: QueueRow[]
   empty: string
   now: number
   apiUrl: string
   resolveModel: ModelNameResolver
+  focusedRun: { id: string; token: number } | null
   footer?: JSX.Element | null
 }): JSX.Element {
   return (
@@ -397,7 +423,16 @@ function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
       <SectionHeader title={title} count={rows.length} />
       {rows.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
-          {rows.map((row) => <RunCard key={row.id} row={row} now={now} apiUrl={apiUrl} resolveModel={resolveModel} />)}
+          {rows.map((row) => (
+            <RunCard
+              key={row.id}
+              row={row}
+              now={now}
+              apiUrl={apiUrl}
+              resolveModel={resolveModel}
+              focusToken={focusedRun?.id === row.id ? focusedRun.token : 0}
+            />
+          ))}
         </ul>
       ) : <p className="px-1 text-[11px] text-zinc-600">{empty}</p>}
       {footer}
@@ -406,6 +441,9 @@ function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
 }
 
 // ─── Button + panel ───────────────────────────────────────────────────────────
+
+/** Maximum extra history pages fetched automatically when locating a clicked notification's run. */
+const MAX_AUTO_LOAD_PAGES = 4
 
 /**
  * The top bar's Queue button. It shows how many runs are running or waiting,
@@ -417,29 +455,72 @@ export default function QueueButton(): JSX.Element {
   const modelExtensions = useExtensionsStore((s) => s.modelExtensions)
   const live = useLiveWorkflowRun()
   const [open, setOpen] = useState(false)
-  const { records, hasMore, loaded, error, loadingMore, loadMore } = useRunHistory(apiUrl, open)
+  const [focusedRun, setFocusedRun] = useState<{ id: string; token: number } | null>(null)
+  const focusTokenRef = useRef(0)
+  const autoLoadCountRef = useRef(0)
+  const { records, hasMore, loaded, error, loadingMore, loadMore, refresh } = useRunHistory(apiUrl, open)
 
   const resolveModel = useMemo(() => modelNameResolver(modelExtensions), [modelExtensions])
   const sections = useMemo(() => buildQueueSections(live, records, resolveModel), [live, records, resolveModel])
   const now = useNow(open && sections.running.length > 0)
   const active = sections.running.length + sections.queued.length
+  const openRef = useRef(open)
+  openRef.current = open
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+
+  // Open the Queue panel on a specific run when the user clicks its OS notification.
+  useEffect(() => {
+    const notifications = window.electron?.notifications
+    if (!notifications?.onClick) return
+    notifications.onClick(({ runId }) => {
+      if (!runId) return
+      focusTokenRef.current += 1
+      autoLoadCountRef.current = 0
+      setFocusedRun({ id: runId, token: focusTokenRef.current })
+      if (openRef.current) {
+        void refreshRef.current()
+      } else {
+        setOpen(true)
+      }
+    })
+    return () => { notifications.offClick?.() }
+  }, [])
+
+  // Clear highlight when the panel closes by any path (button toggle, Escape, outside click).
+  useEffect(() => {
+    if (!open) setFocusedRun(null)
+  }, [open])
+
+  // If the clicked notification's run is older than the currently loaded history
+  // window, fetch additional pages until it shows up (bounded by MAX_AUTO_LOAD_PAGES).
+  useEffect(() => {
+    if (!open || !focusedRun || !loaded || loadingMore || !hasMore) return
+    if (findQueueRow(sections, focusedRun.id)) return
+    if (autoLoadCountRef.current >= MAX_AUTO_LOAD_PAGES) return
+    autoLoadCountRef.current += 1
+    void loadMore()
+  }, [open, focusedRun, loaded, loadingMore, hasMore, sections, loadMore])
 
   // Close on a click outside, on Escape, and when a run's output opens a page.
-  const close = useCallback(() => setOpen(false), [])
+  const close = useCallback(() => {
+    setOpen(false)
+    setFocusedRun(null)
+  }, [])
   const rootRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+      if (!rootRef.current?.contains(event.target as Node)) close()
     }
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, close])
 
   const nothingYet = loaded && sections.running.length + sections.queued.length + sections.history.length === 0
 
@@ -498,10 +579,10 @@ export default function QueueButton(): JSX.Element {
             ) : (
               <>
                 {sections.running.length > 0 && (
-                  <Section title="Running" rows={sections.running} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} />
+                  <Section title="Running" rows={sections.running} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} focusedRun={focusedRun} />
                 )}
                 {sections.queued.length > 0 && (
-                  <Section title="Queued" rows={sections.queued} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} />
+                  <Section title="Queued" rows={sections.queued} empty="" now={now} apiUrl={apiUrl} resolveModel={resolveModel} focusedRun={focusedRun} />
                 )}
                 <Section
                   title="History"
@@ -510,6 +591,7 @@ export default function QueueButton(): JSX.Element {
                   now={now}
                   apiUrl={apiUrl}
                   resolveModel={resolveModel}
+                  focusedRun={focusedRun}
                   footer={hasMore ? (
                     <div className="mt-2 flex justify-center">
                       <button

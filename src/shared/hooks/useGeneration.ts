@@ -17,8 +17,8 @@ export function useGeneration() {
       await runGeneration(imagePath, generationOptions, selectedImageData ?? undefined, {
         api: { generateFromImage, pollJobStatus, cancelJob },
         store: { setCurrentJob, updateCurrentJob, pushMeshUrl, clearMeshHistory },
-        notifyComplete: (body) => showCompletionNotification(body),
-        notifyError: (error, modelId) => showRunErrorNotification({ title: 'Generation failed', name: modelId, error, cancelled: cancelledRef.current }),
+        notifyComplete: (body, runId) => showCompletionNotification(body, 'Modly', runId),
+        notifyError: (error, modelId, runId) => showRunErrorNotification({ title: 'Generation failed', name: modelId, error, cancelled: cancelledRef.current, runId }),
         isCancelled: () => cancelledRef.current,
         signal: abortControllerRef.current.signal,
       })

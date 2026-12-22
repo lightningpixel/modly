@@ -699,7 +699,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
     }))
     useAppStore.getState().updateCurrentJob({ status: 'done', progress: 100, outputUrl })
     finishRecord('done', { outputPath: runOutputPath(outputUrl, outputPath) })
-    void showCompletionNotification('Workflow run complete')
+    void showCompletionNotification('Workflow run complete', 'Modly', _record.current?.id)
   }
 
   return {
@@ -1043,7 +1043,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
           set((s) => ({ runState: { ...s.runState, status: 'error', error: String(err) }, activeNodeId: null }))
           finishRecord('error', { error: String(err) })
           useAppStore.getState().updateCurrentJob({ status: 'error', error: String(err) })
-          void showRunErrorNotification({ title: 'Workflow run failed', name: workflow.name, error: err })
+          void showRunErrorNotification({ title: 'Workflow run failed', name: workflow.name, error: err, runId: _record.current?.id })
         }
       }
     },
@@ -1103,7 +1103,7 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
           for (const d of descendantWaits(waitId, ctx)) {
             if (newWaitStates[d] === 'blocked') newWaitStates[d] = 'error'
           }
-          void showRunErrorNotification({ title: 'Workflow branch failed', name: ctx.workflow.name, error: err })
+          void showRunErrorNotification({ title: 'Workflow branch failed', name: ctx.workflow.name, error: err, runId: _record.current?.id })
         }
         const allFinished = ctx.waitIds.every((id) => newWaitStates[id] === 'done' || newWaitStates[id] === 'error')
         const anyError    = ctx.waitIds.some((id) => newWaitStates[id] === 'error')

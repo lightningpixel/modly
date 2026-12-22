@@ -71,9 +71,9 @@ export interface GenerationStoreActions {
 export interface GenerationRunDeps {
   api: GenerationApi
   store: GenerationStoreActions
-  notifyComplete: (body: string) => void | Promise<void>
+  notifyComplete: (body: string, runId?: string) => void | Promise<void>
   /** Same input as showRunErrorNotification: the error text and the model that failed. */
-  notifyError: (error: string | undefined, modelId: string) => void | Promise<void>
+  notifyError: (error: string | undefined, modelId: string, runId?: string) => void | Promise<void>
   isCancelled: () => boolean
   signal?: AbortSignal
   /** Delay between two status polls; tests pass a fast one. */
@@ -105,8 +105,10 @@ export async function runGeneration(
     generationOptions: options,
   })
 
+  let activeJobId: string | undefined
   try {
     const { jobId } = await api.generateFromImage(imagePath, options, imageData, deps.signal)
+    activeJobId = jobId
 
     if (deps.isCancelled()) {
       await api.cancelJob(jobId)
@@ -135,13 +137,13 @@ export async function runGeneration(
       if (result.status === 'done') {
         store.updateCurrentJob({ status: 'done', progress: 100, outputUrl: result.outputUrl, originalOutputUrl: result.outputUrl })
         if (result.outputUrl) store.pushMeshUrl(result.outputUrl)
-        void deps.notifyComplete('Generation complete')
+        void deps.notifyComplete('Generation complete', jobId)
         return { status: 'done', outputUrl: result.outputUrl }
       }
 
       if (result.status === 'error') {
         store.updateCurrentJob({ status: 'error', error: result.error })
-        void deps.notifyError(result.error, options.modelId)
+        void deps.notifyError(result.error, options.modelId, jobId)
         return { status: 'error', error: result.error ?? 'Unknown error' }
       }
 
@@ -166,7 +168,7 @@ export async function runGeneration(
       status: 'error',
       error: errorMessage,
     })
-    void deps.notifyError(errorMessage, options.modelId)
+    void deps.notifyError(errorMessage, options.modelId, activeJobId)
     return { status: 'error', error: errorMessage }
   }
 }

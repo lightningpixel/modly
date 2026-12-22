@@ -661,8 +661,8 @@ export interface GenerationDeps {
   store: GenerationStoreActions
   /** The Generate page's current options (model, remesh, texture, params). */
   options: () => GenerationOptions
-  notifyComplete: (body: string) => void | Promise<void>
-  notifyError: (error: string | undefined, modelId: string) => void | Promise<void>
+  notifyComplete: (body: string, runId?: string) => void | Promise<void>
+  notifyError: (error: string | undefined, modelId: string, runId?: string) => void | Promise<void>
   isCancelled?: () => boolean
   wait?: () => Promise<void>
 }
@@ -819,7 +819,7 @@ export function createGenerationDeps(): GenerationDeps {
       clearMeshHistory: () => app().clearMeshHistory(),
     },
     options: () => app().generationOptions,
-    notifyComplete: (body) => showCompletionNotification(body),
-    notifyError: (error, modelId) => showRunErrorNotification({ title: 'Generation failed', name: modelId, error }),
+    notifyComplete: (body, runId) => showCompletionNotification(body, 'Modly', runId),
+    notifyError: (error, modelId, runId) => showRunErrorNotification({ title: 'Generation failed', name: modelId, error, runId }),
   }
 }

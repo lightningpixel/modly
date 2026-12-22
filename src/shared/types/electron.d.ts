@@ -192,7 +192,9 @@ declare global {
         offMaximizeChange: () => void
       }
       notifications: {
-        show: (title: string, body: string) => Promise<{ success: boolean; error?: string }>
+        show: (title: string, body: string, meta?: { runId?: string }) => Promise<{ success: boolean; error?: string }>
+        onClick: (cb: (payload: { runId?: string }) => void) => void
+        offClick: () => void
       }
       ui: {
         setZoomFactor: (factor: number) => void

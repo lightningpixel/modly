@@ -7,17 +7,18 @@
  * Skipped when the app window already has focus: the user is looking right at
  * it, so a toast on top would just be noise.
  */
-async function notifyIfUnfocused(title: string, body: string): Promise<void> {
+async function notifyIfUnfocused(title: string, body: string, runId?: string): Promise<void> {
   if (typeof document !== 'undefined' && document.hasFocus()) return
   try {
-    await window.electron.notifications.show(title, body)
+    const meta = runId ? { runId } : undefined
+    await window.electron.notifications.show(title, body, meta)
   } catch {
     // Notifications not available (e.g. unsupported platform)
   }
 }
 
-export function showCompletionNotification(body: string, title = 'Modly'): Promise<void> {
-  return notifyIfUnfocused(title, body)
+export function showCompletionNotification(body: string, title = 'Modly', runId?: string): Promise<void> {
+  return notifyIfUnfocused(title, body, runId)
 }
 
 const MAX_ERROR_BODY = 120
@@ -30,6 +31,8 @@ export interface RunErrorInput {
   error:      unknown
   /** The user stopped the run themselves: nothing to tell them. */
   cancelled?: boolean
+  /** Run id in the Queue history so clicking the toast opens that run. */
+  runId?:     string
 }
 
 /**
@@ -49,5 +52,5 @@ export function buildRunErrorNotification(input: RunErrorInput): { title: string
 
 export function showRunErrorNotification(input: RunErrorInput): Promise<void> {
   const notification = buildRunErrorNotification(input)
-  return notification ? notifyIfUnfocused(notification.title, notification.body) : Promise.resolve()
+  return notification ? notifyIfUnfocused(notification.title, notification.body, input.runId) : Promise.resolve()
 }

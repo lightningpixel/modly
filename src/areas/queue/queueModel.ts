@@ -214,3 +214,17 @@ export function runOpenTarget(row: Pick<QueueRow, 'status' | 'outputPath'>): Run
   if (!MESH_EXTENSIONS.test(path)) return { openable: false, reason: 'Only .glb and .gltf outputs can be opened.' }
   return { openable: true, workspacePath: path, url: `/workspace/${path}` }
 }
+
+/** Locate a run across the Running, Queued and History sections by id. */
+export function findQueueRow(sections: QueueSections, runId: string): QueueRow | null {
+  for (const list of [sections.running, sections.queued, sections.history]) {
+    const match = list.find((row) => row.id === runId)
+    if (match) return match
+  }
+  return null
+}
+
+/** Workflow runs expand to show their steps and child generations when focused. */
+export function shouldExpandQueueRow(row: Pick<QueueRow, 'kind'>): boolean {
+  return row.kind === 'workflow'
+}
