@@ -80,3 +80,14 @@ def format_preset(data: Mapping[str, Any]) -> str:
     if data.get("textures_dropped"):
         lines.append("The textures and UVs were dropped: the repaired mesh is geometry only.")
     return "\n".join(lines)
+
+
+def format_printability(data: Mapping[str, Any]) -> str:
+    """Render a check_printability report as compact go / warn / fail text."""
+    status = str(data.get("status", "unknown")).upper()
+    lines = [f"Printability: {status}"]
+    for check in data.get("checks") or []:
+        tag = str(check.get("status", "?")).upper()
+        fix = " [fixable with repair_mesh]" if check.get("fix") else ""
+        lines.append(f"- [{tag}] {check.get('label', check.get('id', '?'))}: {check.get('summary', '')}{fix}")
+    return "\n".join(lines)

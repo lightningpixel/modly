@@ -1,9 +1,10 @@
 """Built-in mesh operation definitions."""
 
-from .agent_format import format_fixes, format_inspection, format_preset, format_repair
+from .agent_format import format_fixes, format_inspection, format_preset, format_printability, format_repair
 from .inspection import inspect_mesh, suggest_fixes
 from .operations import decimate_mesh, repair_mesh, smooth_mesh
 from .presets import prepare_for_game, prepare_for_printing, prepare_for_web
+from .printability import DEFAULT_MIN_WALL_MM, DEFAULT_OVERHANG_ANGLE_DEG, check_printability
 from .repair import auto_repair_mesh
 from .transforms import auto_orient, drop_to_ground, normalize_scale, recenter, set_real_scale
 from .types import AgentTool, MeshOp
@@ -120,6 +121,30 @@ INSPECT_PARAMS = (
         "tooltip": (
             "Detect intersecting faces. The slowest check on very dense meshes."
         ),
+    },
+)
+
+
+PRINTABILITY_PARAMS = (
+    {
+        "id": "min_wall_mm",
+        "label": "Min Wall Thickness (mm)",
+        "type": "float",
+        "default": DEFAULT_MIN_WALL_MM,
+        "min": 0.1,
+        "max": 10.0,
+        "step": 0.1,
+        "tooltip": "Minimum printable wall thickness in millimetres.",
+    },
+    {
+        "id": "overhang_angle_deg",
+        "label": "Overhang Angle (°)",
+        "type": "float",
+        "default": DEFAULT_OVERHANG_ANGLE_DEG,
+        "min": 15.0,
+        "max": 80.0,
+        "step": 5.0,
+        "tooltip": "Maximum overhang angle from vertical before flagging support warnings.",
     },
 )
 
@@ -368,6 +393,25 @@ BUILTIN_MESH_OPS = (
                 "its problems. Does not modify the mesh."
             ),
             format_result=format_fixes,
+        ),
+    ),
+    MeshOp(
+        id="check_printability",
+        label="Check Printability",
+        params_schema=PRINTABILITY_PARAMS,
+        fn=check_printability,
+        category="analysis",
+        agent=AgentTool(
+            description=(
+                "Run 3D-printing readiness checks without modifying the mesh: watertight, "
+                "manifold, inverted normals, loose parts, estimated minimum wall thickness, "
+                "and overhang area for the current orientation."
+            ),
+            params={
+                "min_wall_mm": "Minimum printable wall thickness in millimetres (default 0.8).",
+                "overhang_angle_deg": "Overhang angle threshold from vertical in degrees (default 45).",
+            },
+            format_result=format_printability,
         ),
     ),
     MeshOp(
