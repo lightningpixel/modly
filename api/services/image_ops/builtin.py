@@ -1,6 +1,7 @@
 """Built-in image operations."""
 
 from pathlib import Path
+import re
 from typing import Any, Mapping
 
 import numpy as np
@@ -184,4 +185,95 @@ AUTO_FRAME = ImageOp(
     fn=auto_frame,
 )
 
-BUILTIN_IMAGE_OPS = (CROP, REMOVE_BACKGROUND, AUTO_FRAME)
+_BACKGROUND_FILL_PRESETS: dict[str, tuple[int, int, int] | None] = {
+    "transparent": None,
+    "white": (255, 255, 255),
+    "neutral_grey": (128, 128, 128),
+}
+_HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
+
+
+def _parse_hex_rgb(value: Any) -> tuple[int, int, int]:
+    if not isinstance(value, str):
+        raise ImageOpInputError("Invalid background colour: expected a hex colour like #FFFFFF.")
+    match = _HEX_COLOR_RE.fullmatch(value.strip())
+    if not match:
+        raise ImageOpInputError(f"Invalid background colour {value!r}: expected a hex colour like #FFFFFF.")
+    hex_digits = match.group(1)
+    if len(hex_digits) == 3:
+        hex_digits = "".join(ch * 2 for ch in hex_digits)
+    return (
+        int(hex_digits[0:2], 16),
+        int(hex_digits[2:4], 16),
+        int(hex_digits[4:6], 16),
+    )
+
+
+def fill_background(input_path: Path, params: Mapping[str, Any], context: ImageOpContext) -> ImageOpResult:
+    image = load_image(input_path)
+    alpha = _alpha_u8(image)
+    if alpha is None or not (alpha < 255).any():
+        raise ImageOpInputError("Background fill needs a transparent background: remove the background first.")
+
+    preset = str(params.get("preset", "white"))
+    if preset == "custom":
+        rgb: tuple[int, int, int] | None = _parse_hex_rgb(params.get("color", "#ffffff"))
+    elif preset in _BACKGROUND_FILL_PRESETS:
+        rgb = _BACKGROUND_FILL_PRESETS[preset]
+    else:
+        raise ImageOpInputError(f"Unknown background fill preset: {preset!r}")
+
+    rgba = image.convert("RGBA")
+    if rgb is None:
+        output = rgba
+        hex_color: str | None = None
+    else:
+        backdrop = Image.new("RGBA", rgba.size, (*rgb, 255))
+        output = Image.alpha_composite(backdrop, rgba).convert("RGB")
+        hex_color = f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
+    (out_path,) = write_new_files(
+        context.images_dir,
+        sanitize_stem(input_path.name),
+        [("bgfill", png_bytes(output))],
+    )
+    return ImageOpResult(
+        path=out_path,
+        details={
+            "width": output.width,
+            "height": output.height,
+            "preset": preset,
+            "color": hex_color,
+        },
+    )
+
+
+FILL_BACKGROUND = ImageOp(
+    id="fill_background",
+    label="Background fill",
+    params_schema=(
+        {
+            "id": "preset",
+            "label": "Background",
+            "type": "select",
+            "default": "white",
+            "options": [
+                {"value": "transparent", "label": "Transparent"},
+                {"value": "white", "label": "White"},
+                {"value": "neutral_grey", "label": "Neutral grey"},
+                {"value": "custom", "label": "Custom"},
+            ],
+            "tooltip": "Fill transparent pixels behind a cut-out subject with a flat colour or keep transparency.",
+        },
+        {
+            "id": "color",
+            "label": "Custom colour",
+            "type": "string",
+            "default": "#ffffff",
+            "tooltip": "Hex colour (e.g. #808080) used when Background is set to Custom.",
+        },
+    ),
+    fn=fill_background,
+)
+
+BUILTIN_IMAGE_OPS = (CROP, REMOVE_BACKGROUND, FILL_BACKGROUND, AUTO_FRAME)

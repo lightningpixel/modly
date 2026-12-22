@@ -6,8 +6,10 @@ import { SseProgressBar } from '@shared/components/ui/SseProgressBar'
 import { defaultParamValues } from '@areas/generate/meshEditPanel'
 import type { StudioImage } from './imageStudioStore'
 import {
+  BACKGROUND_FILL_PRESETS,
   HIDDEN_CARD,
   applyPrepareEvent,
+  backgroundFillParams,
   cardForStatus,
   createRunLock,
   failInstall,
@@ -17,6 +19,7 @@ import {
   setupMessage,
   startInstall,
   stepLabel,
+  type BackgroundFillPresetId,
   type ImageOpDescriptor,
   type RunLock,
   type SetupCard,
@@ -266,8 +269,11 @@ function ImageOpControl(props: ToolbarProps & {
     </>
   )
 
-  // Crop is the one op with its own UI: a frame on the image, and its own options.
+  // Crop is the one op with its own canvas overlay; background fill has one-click presets + custom swatch.
   const isCrop = op.id === 'crop'
+  const isBackgroundFill = op.id === 'fill_background'
+  const [customFillColor, setCustomFillColor] = useState('#e5e7eb')
+  const [selectedFillPreset, setSelectedFillPreset] = useState<BackgroundFillPresetId>('white')
   /** What the crop frame is drawn on: the image the run will read. */
   const cropInput = active && isCrop ? runInputFor(entries, selected, op.id) : null
 
@@ -276,6 +282,73 @@ function ImageOpControl(props: ToolbarProps & {
     if (added) onActiveToolChange(null)
     return added
   }
+
+  function applyFillPreset(preset: BackgroundFillPresetId, color = customFillColor): void {
+    setSelectedFillPreset(preset)
+    void start(backgroundFillParams(preset, color))
+  }
+
+  const backgroundFillOptions = (
+    <>
+      <span className="shrink-0 text-xs font-medium text-zinc-200">{op.label}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {BACKGROUND_FILL_PRESETS.map((preset) => {
+          const isSelected = selectedFillPreset === preset.id
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              disabled={busy}
+              onClick={() => applyFillPreset(preset.id)}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                isSelected
+                  ? 'border-accent/60 bg-accent/15 text-zinc-100'
+                  : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+              }`}
+            >
+              <span
+                className="h-3.5 w-3.5 shrink-0 rounded-sm border border-zinc-600"
+                style={preset.swatch
+                  ? { backgroundColor: preset.swatch }
+                  : {
+                      backgroundImage:
+                        'linear-gradient(45deg, #52525b 25%, transparent 25%), linear-gradient(-45deg, #52525b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #52525b 75%), linear-gradient(-45deg, transparent 75%, #52525b 75%)',
+                      backgroundSize: '6px 6px',
+                      backgroundPosition: '0 0, 0 3px, 3px -3px, -3px 0',
+                      backgroundColor: '#27272a',
+                    }}
+                aria-hidden="true"
+              />
+              {preset.label}
+            </button>
+          )
+        })}
+        <label className="ml-1 flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-700">
+          <input
+            type="color"
+            aria-label="Custom background colour"
+            value={customFillColor}
+            disabled={busy}
+            onChange={(event) => {
+              setCustomFillColor(event.target.value)
+              setSelectedFillPreset('custom')
+            }}
+            className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+          />
+          <span className="font-mono text-[11px] uppercase text-zinc-400">{customFillColor}</span>
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          aria-busy={running}
+          onClick={() => applyFillPreset('custom', customFillColor)}
+          className={BUTTON_CLASS}
+        >
+          {running ? <><Spinner /> {copy.running}</> : 'Apply custom'}
+        </button>
+      </div>
+    </>
+  )
 
   return (
     <>
@@ -292,7 +365,7 @@ function ImageOpControl(props: ToolbarProps & {
 
       {active && optionsSlot && createPortal(
         <>
-          {!isCrop && genericOptions}
+          {!isCrop && (isBackgroundFill ? backgroundFillOptions : genericOptions)}
           {card.phase !== 'hidden' && card.phase !== 'checking' && (
             <SetupCardView
               card={card}

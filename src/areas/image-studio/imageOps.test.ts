@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  BACKGROUND_FILL_PRESETS,
   HIDDEN_CARD,
   applyPrepareEvent,
   approxSize,
+  backgroundFillParams,
   cardForStatus,
   createRunLock,
   failInstall,
@@ -212,4 +214,16 @@ test('isInteractive is true on controls that handle Enter themselves', () => {
   assert.equal(isInteractive(withRole(null)), false)
   assert.equal(isInteractive(target({ tagName: 'BODY' })), false)
   assert.equal(isInteractive(null), false)
+})
+
+test('backgroundFillParams builds payloads for built-in presets and custom colours', () => {
+  assert.deepEqual(
+    BACKGROUND_FILL_PRESETS.map((p) => p.id),
+    ['transparent', 'white', 'neutral_grey'],
+  )
+  assert.deepEqual(backgroundFillParams('white'), { preset: 'white', color: '#ffffff' })
+  assert.deepEqual(backgroundFillParams('neutral_grey'), { preset: 'neutral_grey', color: '#808080' })
+  assert.deepEqual(backgroundFillParams('transparent', '#123456'), { preset: 'transparent', color: '#123456' })
+  assert.deepEqual(backgroundFillParams('custom', '#3b82f6'), { preset: 'custom', color: '#3b82f6' })
+  assert.equal(opCopy({ id: 'fill_background', label: 'Background fill' }).running, 'Filling background…')
 })
