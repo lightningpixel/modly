@@ -70,3 +70,16 @@ test('pythonChildEnv keeps AppImage paths, for processes that relaunch the bundl
   const env = pythonChildEnv({ APPDIR: '/tmp/.mount_x', LD_LIBRARY_PATH: '/tmp/.mount_x/usr/lib', PYTHONPATH: '/x' })
   assert.deepEqual(env, { APPDIR: '/tmp/.mount_x', LD_LIBRARY_PATH: '/tmp/.mount_x/usr/lib' })
 })
+
+test('extensionChildEnv and stripHfTokens remove Hugging Face token vars without mutating input', () => {
+  const { extensionChildEnv, stripHfTokens } = loadModule()
+  const input = {
+    HOME: '/home/u',
+    HF_TOKEN: 'hf_secret',
+    HUGGING_FACE_HUB_TOKEN: 'hf_hub_secret',
+    HUGGINGFACE_HUB_TOKEN: 'hf_legacy_secret',
+  }
+  assert.deepEqual(stripHfTokens(input), { HOME: '/home/u' })
+  assert.deepEqual(extensionChildEnv(input), { HOME: '/home/u' })
+  assert.equal(input.HF_TOKEN, 'hf_secret')
+})

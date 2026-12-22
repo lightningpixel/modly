@@ -734,10 +734,11 @@ class GeneratorRegistry:
                         self._legacy_imports,
                         legacy_context,
                     )
-                    gen.hf_repo          = manifest.get("hf_repo", "")
-                    gen.hf_skip_prefixes = manifest.get("hf_skip_prefixes", [])
-                    gen.download_check   = manifest.get("download_check", "")
-                    gen._params_schema   = manifest.get("params_schema", [])
+                    gen.hf_repo             = manifest.get("hf_repo", "")
+                    gen.hf_skip_prefixes    = manifest.get("hf_skip_prefixes", [])
+                    gen.hf_include_prefixes = manifest.get("hf_include_prefixes", [])
+                    gen.download_check      = manifest.get("download_check", "")
+                    gen._params_schema      = manifest.get("params_schema", [])
 
                 gen.MODEL_ID = model_id
                 gen.MODEL_NODE_ID = manifest.get("node_id", "")
@@ -842,10 +843,13 @@ class GeneratorRegistry:
             if not gen.is_loaded():
                 if not downloaded:
                     if isinstance(gen, ExtensionProcess):
-                        # Let the subprocess handle its own download logic during
-                        # load() — some extensions (e.g. mv-adapter) need custom
-                        # multi-repo downloads that the standard HF endpoint can't do.
-                        pass
+                        # Download standard HuggingFace repos host-side before
+                        # starting the worker: workers run without HF tokens in
+                        # their env, so gated/private repos would 401 inside the
+                        # subprocess. Extensions without hf_repo (e.g. custom
+                        # multi-repo loaders) still handle downloads in load().
+                        if gen.hf_repo:
+                            gen._auto_download()
                     else:
                         gen._auto_download()
                 try:
