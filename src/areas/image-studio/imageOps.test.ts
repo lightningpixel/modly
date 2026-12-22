@@ -150,9 +150,10 @@ test('re-running auto-frame or crop on its own result starts again from its sour
   assert.equal(runInputFor([cropped, cut], cropped, 'crop'), cut)
 })
 
-test('crop and auto-frame have their own running label', () => {
+test('crop, auto-frame and prepare_for_3d have their own running label', () => {
   assert.equal(opCopy({ id: 'crop', label: 'Crop' }).running, 'Cropping…')
   assert.equal(opCopy({ id: 'auto_frame', label: 'Auto-frame' }).running, 'Framing…')
+  assert.equal(opCopy({ id: 'prepare_for_3d', label: 'Prepare for 3D' }).running, 'Preparing for 3D…')
 })
 
 test('modelViewCaption states the size sent, and warns when it is not square', () => {

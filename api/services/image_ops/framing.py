@@ -55,3 +55,31 @@ def frame_square(image: Image.Image, bbox: Box, size: int, margin_percent: float
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     canvas.paste(scaled, ((size - scaled.width) // 2, (size - scaled.height) // 2))
     return canvas
+
+
+def native_square_size(bbox: Box, margin_percent: float) -> int:
+    """Square canvas size that fits the subject in `bbox` at 1:1 scale with
+    `margin_percent` of empty margin on each side."""
+    subject_side = max(1, bbox[2] - bbox[0], bbox[3] - bbox[1])
+    inner_fraction = max(0.01, (100.0 - 2.0 * float(margin_percent)) / 100.0)
+    return max(subject_side, round(subject_side / inner_fraction))
+
+
+def resize_long_edge(image: Image.Image, target_size: int) -> Image.Image:
+    """Scale `image` proportionally so its longer side equals `target_size`.
+
+    Resamples premultiplied RGBa when an alpha channel is present so
+    transparent edges do not darken.
+    """
+    size = max(1, int(target_size))
+    longer = max(image.width, image.height)
+    if longer == size:
+        return image.copy()
+    scale = size / longer
+    scaled_size = (
+        max(1, min(size, round(image.width * scale))),
+        max(1, min(size, round(image.height * scale))),
+    )
+    if "A" in image.getbands():
+        return image.convert("RGBa").resize(scaled_size, Image.LANCZOS).convert("RGBA")
+    return image.convert("RGB").resize(scaled_size, Image.LANCZOS)

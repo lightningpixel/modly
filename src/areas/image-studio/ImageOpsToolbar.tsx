@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '@shared/stores/appStore'
 import { ParamFields } from '@shared/components/ui/ParamFields'
-import { SseProgressBar } from '@shared/components/ui/SseProgressBar'
 import { defaultParamValues } from '@areas/generate/meshEditPanel'
 import type { StudioImage } from './imageStudioStore'
 import {
@@ -16,13 +15,15 @@ import {
   runInputFor,
   setupMessage,
   startInstall,
-  stepLabel,
   type ImageOpDescriptor,
   type RunLock,
   type SetupCard,
 } from './imageOps'
 import { ImageOpIcon } from './imageOpIcons'
 import CropTool, { type CropEdges } from './CropTool'
+import PrepareFor3DControl from './PrepareFor3DControl'
+import { SetupCardView } from './SetupCardView'
+import { PREPARE_FOR_3D_OP_ID } from './prepareFor3d'
 import { ImageOpNotReadyError, getImageOpStatus, listImageOps, prepareImageOp, runImageOpOnFile } from './imageOpsApi'
 
 // Image operations served by the backend (GET /image/ops: background removal,
@@ -104,9 +105,27 @@ export default function ImageOpsToolbar(props: ToolbarProps): JSX.Element | null
   }, [activeTool, onActiveToolChange])
 
   if (ops.length === 0) return null
+  const prepareOp = ops.find((op) => op.id === PREPARE_FOR_3D_OP_ID)
+  const toolOps = ops.filter((op) => op.id !== PREPARE_FOR_3D_OP_ID)
+
   return (
     <div className="flex items-center gap-1">
-      {ops.map((op) => (
+      {prepareOp && (
+        <>
+          <PrepareFor3DControl
+            op={prepareOp}
+            lock={lock}
+            blocked={runningOp !== null && runningOp !== prepareOp.id}
+            entries={props.entries}
+            selected={props.selected}
+            onResult={props.onResult}
+            onActivity={props.onActivity}
+            onActiveToolChange={props.onActiveToolChange}
+          />
+          {toolOps.length > 0 && <span className="mx-1.5 h-5 w-px bg-zinc-800" aria-hidden="true" />}
+        </>
+      )}
+      {toolOps.map((op) => (
         <ImageOpControl key={op.id} op={op} lock={lock} blocked={runningOp !== null && runningOp !== op.id} {...props} />
       ))}
       <span className="mx-2 h-5 w-px bg-zinc-800" aria-hidden="true" />
@@ -305,55 +324,5 @@ function ImageOpControl(props: ToolbarProps & {
         optionsSlot,
       )}
     </>
-  )
-}
-
-function SetupCardView({ card, message, onDownload, onClose }: {
-  card: Exclude<SetupCard, { phase: 'hidden' | 'checking' }>
-  message: string
-  onDownload: () => void
-  onClose: () => void
-}): JSX.Element {
-  return (
-    <div role="dialog" aria-label="One-time download"
-      className="absolute top-full right-0 z-30 mt-2 flex w-80 flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3.5 shadow-xl shadow-black/40">
-      {card.phase === 'confirm' && (
-        <>
-          <p className="text-xs leading-relaxed text-zinc-300">{message}</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose}
-              className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100">
-              Cancel
-            </button>
-            <button type="button" onClick={onDownload}
-              className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-dark">
-              Download
-            </button>
-          </div>
-        </>
-      )}
-      {card.phase === 'installing' && (
-        <>
-          <p className="text-xs font-medium text-zinc-200">{stepLabel(card) ?? 'Setting up…'}</p>
-          <SseProgressBar event={card.event} />
-          <p className="text-[11px] text-zinc-500">This happens once. It will run as soon as it is done.</p>
-        </>
-      )}
-      {card.phase === 'error' && (
-        <>
-          <p role="alert" className="text-xs leading-relaxed text-red-300">{card.message}</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose}
-              className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100">
-              Close
-            </button>
-            <button type="button" onClick={onDownload}
-              className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-dark">
-              Retry
-            </button>
-          </div>
-        </>
-      )}
-    </div>
   )
 }

@@ -212,7 +212,7 @@ def _workspace_url(path: Path) -> Optional[str]:
 async def run_image_operation(op_name: str, body: ImageOpRequest):
     op = _get_op(op_name)
     input_path = _resolve_image_path(body.path)
-    missing = op.missing()
+    missing = op.missing(body.params)
     if missing:
         raise HTTPException(409, {"code": "not_ready", "missing": missing})
 
