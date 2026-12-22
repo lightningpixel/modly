@@ -1,0 +1,106 @@
+{
+  "id": "image-to-printable-mesh",
+  "name": "Image to Printable Mesh",
+  "summary": "Generate a 3D mesh, repair holes and non-manifold edges, and export an STL.",
+  "description": "Starter workflow: Image -> Generate Mesh -> Repair -> Export STL & Add to Scene.",
+  "steps": ["Image", "3D Model", "Repair", "Export STL"],
+  "modelSlots": [
+    {
+      "nodeId": "model-1",
+      "input": "image",
+      "output": "mesh",
+      "label": "Image-to-3D model"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "image-1",
+      "type": "imageNode",
+      "position": { "x": 80, "y": 200 },
+      "data": {
+        "enabled": true,
+        "showInGenerate": true,
+        "params": {}
+      }
+    },
+    {
+      "id": "model-1",
+      "type": "extensionNode",
+      "position": { "x": 360, "y": 200 },
+      "data": {
+        "extensionId": "",
+        "enabled": true,
+        "showInGenerate": true,
+        "params": {}
+      }
+    },
+    {
+      "id": "repair-1",
+      "type": "extensionNode",
+      "position": { "x": 680, "y": 200 },
+      "data": {
+        "extensionId": "mesh-repair/repair",
+        "enabled": true,
+        "showInGenerate": false,
+        "params": {
+          "remove_duplicates": true,
+          "remove_degenerate": true,
+          "fix_non_manifold": true,
+          "fill_holes": true,
+          "max_hole_size": 2000
+        }
+      }
+    },
+    {
+      "id": "output-1",
+      "type": "outputNode",
+      "position": { "x": 1000, "y": 110 },
+      "data": {
+        "enabled": true,
+        "params": {}
+      }
+    },
+    {
+      "id": "export-1",
+      "type": "extensionNode",
+      "position": { "x": 1000, "y": 290 },
+      "data": {
+        "extensionId": "mesh-exporter/export",
+        "enabled": true,
+        "showInGenerate": true,
+        "params": {
+          "export_format": "stl",
+          "output_path": ""
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-image-1-model-1",
+      "source": "image-1",
+      "target": "model-1",
+      "targetHandle": "input-0"
+    },
+    {
+      "id": "e-model-1-repair-1",
+      "source": "model-1",
+      "sourceHandle": "output",
+      "target": "repair-1",
+      "targetHandle": "input-0"
+    },
+    {
+      "id": "e-repair-1-output-1",
+      "source": "repair-1",
+      "sourceHandle": "output",
+      "target": "output-1"
+    },
+    {
+      "id": "e-repair-1-export-1",
+      "source": "repair-1",
+      "sourceHandle": "output",
+      "target": "export-1",
+      "targetHandle": "input-0"
+    }
+  ]
+}
