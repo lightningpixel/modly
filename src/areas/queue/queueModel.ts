@@ -3,28 +3,44 @@
 // Queued and History sections, and derives what each row shows and opens.
 // Timestamps are epoch seconds, as in the run records.
 
-import type { RunKind, RunRecord, RunStatus, RunStep } from '../../shared/types/runs'
+import type {
+  ExtensionCrashReport,
+  RunErrorDetail,
+  RunKind,
+  RunRecord,
+  RunResourceUsage,
+  RunStatus,
+  RunStep,
+} from '../../shared/types/runs'
 import type { LiveRunCurrentStep, LiveWorkflowRun } from '../workflows/workflowRunRecord'
 
 export interface QueueRow {
-  id:          string
-  kind:        RunKind
-  name:        string
-  status:      RunStatus
+  id:            string
+  kind:          RunKind
+  name:          string
+  status:        RunStatus
   /** Running but waiting on the user (a Wait branch, a paused loop). */
-  paused:      boolean
+  paused:        boolean
+  modelId:       string | null
+  workflowId:    string | null
+  opId:          string | null
+  inputs:        Record<string, unknown>
+  params:        Record<string, unknown>
   /** Absolute path of the input image, when the run had one on disk. */
-  inputImage:  string | null
-  createdAt:   number
-  startedAt:   number | null
-  endedAt:     number | null
-  steps:       RunStep[]
+  inputImage:    string | null
+  createdAt:     number
+  startedAt:     number | null
+  endedAt:       number | null
+  steps:         RunStep[]
   /** The step running now, with live progress when this window runs it. */
-  current:     LiveRunCurrentStep | null
-  outputPath:  string | null
-  error:       string | null
+  current:       LiveRunCurrentStep | null
+  outputPath:    string | null
+  error:         string | null
+  errorDetail:   RunErrorDetail | null
+  crashReport:   ExtensionCrashReport | null
+  resourceUsage: RunResourceUsage | null
   /** Fed by this window's runner rather than by the history list. */
-  live:        boolean
+  live:          boolean
 }
 
 export interface QueueSections {
@@ -86,39 +102,55 @@ function recordCurrentStep(record: RunRecord): LiveRunCurrentStep | null {
 
 export function rowFromRecord(record: RunRecord, resolveModel?: ModelNameResolver): QueueRow {
   return {
-    id:         record.id,
-    kind:       record.kind,
-    name:       runDisplayName(record, resolveModel),
-    status:     record.status,
-    paused:     false,
-    inputImage: inputImagePath(record.inputs),
-    createdAt:  record.created_at,
-    startedAt:  record.started_at ?? null,
-    endedAt:    record.ended_at ?? null,
-    steps:      record.steps ?? [],
-    current:    recordCurrentStep(record),
-    outputPath: record.output_path ?? null,
-    error:      record.error ?? null,
-    live:       false,
+    id:            record.id,
+    kind:          record.kind,
+    name:          runDisplayName(record, resolveModel),
+    status:        record.status,
+    paused:        false,
+    modelId:       record.model_id ?? null,
+    workflowId:    record.workflow_id ?? null,
+    opId:          record.op_id ?? null,
+    inputs:        record.inputs ?? {},
+    params:        record.params ?? {},
+    inputImage:    inputImagePath(record.inputs),
+    createdAt:     record.created_at,
+    startedAt:     record.started_at ?? null,
+    endedAt:       record.ended_at ?? null,
+    steps:         record.steps ?? [],
+    current:       recordCurrentStep(record),
+    outputPath:    record.output_path ?? null,
+    error:         record.error ?? null,
+    errorDetail:   record.error_detail ?? null,
+    crashReport:   record.crash_report ?? null,
+    resourceUsage: record.resource_usage ?? null,
+    live:          false,
   }
 }
 
 export function rowFromLiveRun(run: LiveWorkflowRun): QueueRow {
   return {
-    id:         run.runId,
-    kind:       'workflow',
-    name:       run.workflowName.trim() || 'Untitled workflow',
-    status:     run.status,
-    paused:     run.paused,
-    inputImage: inputImagePath(run.inputs),
-    createdAt:  run.startedAt,
-    startedAt:  run.startedAt,
-    endedAt:    run.endedAt,
-    steps:      run.steps,
-    current:    run.current,
-    outputPath: run.outputPath,
-    error:      run.error,
-    live:       true,
+    id:            run.runId,
+    kind:          'workflow',
+    name:          run.workflowName.trim() || 'Untitled workflow',
+    status:        run.status,
+    paused:        run.paused,
+    modelId:       null,
+    workflowId:    run.workflowId,
+    opId:          null,
+    inputs:        run.inputs ?? {},
+    params:        run.params ?? {},
+    inputImage:    inputImagePath(run.inputs),
+    createdAt:     run.startedAt,
+    startedAt:     run.startedAt,
+    endedAt:       run.endedAt,
+    steps:         run.steps,
+    current:       run.current,
+    outputPath:    run.outputPath,
+    error:         run.error,
+    errorDetail:   run.errorDetail ?? null,
+    crashReport:   run.crashReport ?? null,
+    resourceUsage: run.resourceUsage ?? null,
+    live:          true,
   }
 }
 

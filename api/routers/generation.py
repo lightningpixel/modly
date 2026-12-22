@@ -17,7 +17,10 @@ import re as _re
 import services.generator_registry as registry
 from services.generator_registry import generator_registry
 from schemas.generation import GenerateFromArtifactRequest, JobStatus
+from schemas.runs import ExtensionCrashReport, RunErrorDetail, RunResourceUsage
+from services.resource_usage import PeakResourceMonitor
 from services.run_history import run_history
+from services.subprocess_death import ExtensionCrashError
 from services.weight_integrity import IncompleteModelWeightsError
 from services.artifact_input import (
     RESERVED_ARTIFACT_PARAMS,
@@ -36,6 +39,9 @@ _cancelled: set = set()
 _cancel_events: Dict[str, threading.Event] = {}
 _completed_at: Dict[str, float] = {}
 _job_generators: Dict[str, object] = {}
+_job_error_details: Dict[str, RunErrorDetail] = {}
+_job_crash_reports: Dict[str, ExtensionCrashReport] = {}
+_job_resource_usage: Dict[str, RunResourceUsage] = {}
 # A pinned generation owns the complete switch/load/generate lifecycle.  Keeping
 # that lifecycle on one dedicated worker provides process-wide serialization
 # without parking default-executor workers on a blocking lock acquisition.
@@ -55,6 +61,9 @@ def _purge_old_jobs() -> None:
         _cancelled.discard(jid)
         _cancel_events.pop(jid, None)
         _job_generators.pop(jid, None)
+        _job_error_details.pop(jid, None)
+        _job_crash_reports.pop(jid, None)
+        _job_resource_usage.pop(jid, None)
         _completed_at.pop(jid, None)
 
 
@@ -87,14 +96,43 @@ def normalize_parent_run_id(value: object) -> Optional[str]:
     return value
 
 
+def _build_error_detail(exc: Exception, tb: str, step: Optional[str]) -> RunErrorDetail:
+    first_line = next((line.strip() for line in str(exc).splitlines() if line.strip()), "")
+    message = first_line or type(exc).__name__
+    return RunErrorDetail(
+        type=type(exc).__name__,
+        message=message,
+        step=step,
+        traceback=tb.strip() or None,
+    )
+
+
 def _record_job_end(job_id: str) -> None:
     """Copy a job's final state into its history record once its worker returned."""
     job = _jobs.get(job_id)
+    error_detail = _job_error_details.pop(job_id, None)
+    crash_report = _job_crash_reports.pop(job_id, None)
+    resource_usage = _job_resource_usage.pop(job_id, None)
     if job is None or job.status not in ("done", "error", "cancelled"):
-        run_history.finish(job_id, "error", error="Generation ended without a final status")
+        run_history.finish(
+            job_id,
+            "error",
+            error="Generation ended without a final status",
+            error_detail=error_detail,
+            crash_report=crash_report,
+            resource_usage=resource_usage,
+        )
         return
     output_path = job.output_url.removeprefix("/workspace/") if job.output_url else None
-    run_history.finish(job_id, job.status, error=job.error, output_path=output_path)
+    run_history.finish(
+        job_id,
+        job.status,
+        error=job.error,
+        error_detail=error_detail,
+        crash_report=crash_report,
+        resource_usage=resource_usage,
+        output_path=output_path,
+    )
 
 
 def sanitize_collection(collection: str) -> str:
@@ -356,6 +394,10 @@ def _run_generation_impl(
             job.step = step
             run_history.step(job_id, step)
 
+    monitor = PeakResourceMonitor(
+        on_peak=lambda usage: run_history.update_resources(job_id, usage),
+    )
+    monitor.start()
     try:
         # Refuse a selected weight variant that is not installed before loading
         # anything. Uses the job's model: the switch to it happens below.
@@ -455,7 +497,13 @@ def _run_generation_impl(
             print(msg.encode("ascii", errors="replace").decode("ascii"))
         job.status = "error"
         # Actionable errors reach the user as-is; the full traceback stays in the log.
-        job.error  = str(exc) if isinstance(exc, IncompleteModelWeightsError) else tb.strip()
+        job.error  = str(exc) if isinstance(exc, (IncompleteModelWeightsError, ExtensionCrashError)) else tb.strip()
+        _job_error_details[job_id] = _build_error_detail(exc, tb, job.step)
+        if isinstance(exc, ExtensionCrashError):
+            _job_crash_reports[job_id] = ExtensionCrashReport(**exc.crash_report)
         _completed_at[job_id] = time.monotonic()
     finally:
+        usage = monitor.stop()
+        if usage is not None:
+            _job_resource_usage[job_id] = usage
         _job_generators.pop(job_id, None)

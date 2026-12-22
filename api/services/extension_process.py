@@ -20,7 +20,12 @@ from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
-from services.subprocess_death import MISSING_MODULE_RE, describe_death
+from services.subprocess_death import (
+    MISSING_MODULE_RE,
+    ExtensionCrashError,
+    build_crash_report,
+    describe_death,
+)
 
 _RUNNER_PATH = Path(__file__).parent.parent / "runner.py"
 _MISSING_MODULE_RE = MISSING_MODULE_RE
@@ -305,7 +310,10 @@ class ExtensionProcess:
         """
         self._loaded = False
         if run is None:
-            return RuntimeError(describe_death(self.MODEL_ID, phase, None, []))
+            return ExtensionCrashError(
+                describe_death(self.MODEL_ID, phase, None, []),
+                build_crash_report(self.MODEL_ID, phase, None, []),
+            )
         if run.stopped_by_modly:
             return RuntimeError(f"[{self.MODEL_ID}] Subprocess was stopped by Modly {phase}")
         try:
@@ -320,7 +328,11 @@ class ExtensionProcess:
             except Exception:
                 pass
         run.stderr_thread.join(timeout=2.0)
-        return RuntimeError(describe_death(self.MODEL_ID, phase, returncode, list(run.stderr_tail)))
+        stderr_lines = list(run.stderr_tail)
+        return ExtensionCrashError(
+            describe_death(self.MODEL_ID, phase, returncode, stderr_lines),
+            build_crash_report(self.MODEL_ID, phase, returncode, stderr_lines),
+        )
 
     def _mark_stopped_by_modly(self, proc: Optional[subprocess.Popen]) -> Optional[_Run]:
         """Flag `proc` as killed on purpose, before the kill: the reader may see

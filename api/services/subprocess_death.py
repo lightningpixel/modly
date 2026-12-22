@@ -7,7 +7,7 @@ stderr, which went to the logs and never into the error. This turns the exit
 code and the last stderr lines into a message a user can act on.
 """
 import re
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 
 # Lines kept in the message, and the longest line we quote.
 TAIL_LINES = 20
@@ -127,6 +127,32 @@ def likely_cause(lines: list[str], returncode: Optional[int]) -> Optional[str]:
             if match:
                 return cause.format(*match.groups())
     return exit_cause
+
+
+def build_crash_report(
+    model_id: str,
+    phase: str,
+    returncode: Optional[int],
+    stderr_lines: Iterable[str],
+) -> dict[str, Any]:
+    """Structured crash report corresponding to ``describe_death``."""
+    lines = list(stderr_lines)
+    meaningful = _meaningful(lines)
+    return {
+        "model_id": model_id,
+        "phase": phase,
+        "exit_code": describe_exit_code(returncode),
+        "likely_cause": likely_cause(meaningful, returncode),
+        "stderr_tail": relevant_lines(lines),
+    }
+
+
+class ExtensionCrashError(RuntimeError):
+    """RuntimeError carrying structured crash data for an extension subprocess."""
+
+    def __init__(self, message: str, crash_report: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.crash_report = crash_report
 
 
 def describe_death(model_id: str, phase: str, returncode: Optional[int], stderr_lines: Iterable[str]) -> str:

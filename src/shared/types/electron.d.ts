@@ -182,6 +182,8 @@ declare global {
         memory: () => Promise<{ total: number; used: number; available: number }>
         /** VRAM in bytes of the largest NVIDIA GPU; null without NVIDIA, on macOS, or when a sample timed out. */
         gpuMemory: () => Promise<{ total: number; used: number; available: number; name: string } | null>
+        /** Detected compute accelerator from gpu-detect.ts (CUDA / ROCm / MPS / CPU). */
+        gpuInfo: () => Promise<{ accelerator: 'cuda' | 'rocm' | 'mps' | 'cpu'; sm: number; cudaVersion: number; gfxTarget?: string }>
       }
       window: {
         minimize:          () => void

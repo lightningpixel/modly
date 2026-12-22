@@ -29,12 +29,21 @@ from typing import Any, Callable, Iterable, Optional
 
 from pydantic import ValidationError
 
-from schemas.runs import TERMINAL_RUN_STATUSES, RunKind, RunRecord, RunStep
+from schemas.runs import (
+    TERMINAL_RUN_STATUSES,
+    ExtensionCrashReport,
+    RunErrorDetail,
+    RunKind,
+    RunRecord,
+    RunResourceUsage,
+    RunStep,
+)
 
 RUN_HISTORY_FILENAME = ".modly-run-history.json"
 DEFAULT_MAX_RECORDS = 500
 MAX_STEPS = 200
 MAX_ERROR_CHARS = 4000
+MAX_CRASH_TAIL_LINES = 40
 _FILE_VERSION = 1
 INTERRUPTED_ERROR = "Interrupted: Modly stopped before this run finished"
 
@@ -156,12 +165,25 @@ class RunHistoryStore:
                 current.status = "done"
             record.steps.append(RunStep(name=name, started_at=now))
 
+    def update_resources(self, run_id: str, usage: Optional[RunResourceUsage]) -> None:
+        """Merge peak RAM/VRAM into a live run in memory (written on the next save)."""
+        if usage is None:
+            return
+        with self._lock:
+            record = self._live.get(run_id)
+            if record is None:
+                return
+            record.resource_usage = _merge_resource_usage(record.resource_usage, usage)
+
     def finish(
         self,
         run_id: str,
         status: str,
         *,
         error: Optional[str] = None,
+        error_detail: Optional[RunErrorDetail] = None,
+        crash_report: Optional[ExtensionCrashReport] = None,
+        resource_usage: Optional[RunResourceUsage] = None,
         output_path: Optional[str] = None,
     ) -> None:
         with self._lock:
@@ -169,10 +191,21 @@ class RunHistoryStore:
             if record is None:
                 return
             now = time.time()
+            # Capture the open/last step before _close_steps marks it done/error.
+            failing_step = _active_step_name(record)
             record.status = status  # type: ignore[assignment]
             record.ended_at = now
             if error is not None:
                 record.error = error
+            if error_detail is not None:
+                detail = error_detail.model_copy(deep=True)
+                if detail.step is None and failing_step is not None:
+                    detail.step = failing_step
+                record.error_detail = detail
+            if crash_report is not None:
+                record.crash_report = crash_report.model_copy(deep=True)
+            if resource_usage is not None:
+                record.resource_usage = _merge_resource_usage(record.resource_usage, resource_usage)
             if output_path is not None:
                 record.output_path = output_path
             _close_steps(record, now)
@@ -188,6 +221,12 @@ class RunHistoryStore:
             record.inputs = _json_safe(record.inputs)
             record.params = _json_safe(record.params)
             record.error = _truncate_error(record.error)
+            if record.error_detail is not None:
+                record.error_detail.traceback = _truncate_error(record.error_detail.traceback)
+                if len(record.error_detail.message) > MAX_ERROR_CHARS:
+                    record.error_detail.message = _truncate_error(record.error_detail.message) or ""
+            if record.crash_report is not None and len(record.crash_report.stderr_tail) > MAX_CRASH_TAIL_LINES:
+                record.crash_report.stderr_tail = record.crash_report.stderr_tail[-MAX_CRASH_TAIL_LINES:]
             if len(record.steps) > MAX_STEPS:
                 record.steps = record.steps[:MAX_STEPS]
             if record.status in TERMINAL_RUN_STATUSES:
@@ -352,6 +391,31 @@ class RunHistoryStore:
                     os.unlink(tmp_name)
                 except OSError:
                     pass
+
+
+def _active_step_name(record: RunRecord) -> Optional[str]:
+    for step in reversed(record.steps):
+        if step.ended_at is None:
+            return step.name
+    return record.steps[-1].name if record.steps else None
+
+
+def _merge_resource_usage(
+    current: Optional[RunResourceUsage],
+    incoming: Optional[RunResourceUsage],
+) -> Optional[RunResourceUsage]:
+    if current is None:
+        return incoming.model_copy(deep=True) if incoming is not None else None
+    if incoming is None:
+        return current
+    peaks = [v for v in (current.peak_ram_bytes, incoming.peak_ram_bytes) if v is not None]
+    vpeaks = [v for v in (current.peak_vram_bytes, incoming.peak_vram_bytes) if v is not None]
+    if not peaks and not vpeaks:
+        return None
+    return RunResourceUsage(
+        peak_ram_bytes=max(peaks) if peaks else None,
+        peak_vram_bytes=max(vpeaks) if vpeaks else None,
+    )
 
 
 def _close_steps(record: RunRecord, now: float) -> None:
