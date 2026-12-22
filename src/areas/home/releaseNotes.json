@@ -1,0 +1,36 @@
+[
+  {
+    "version": "0.5.2",
+    "date": "2026-12-07",
+    "title": "Privacy controls & signed Windows installer",
+    "summary": "Modly now keeps networking strictly opt-in, bundles its fonts locally, and ships a SignPath-signed Windows installer.",
+    "highlights": [
+      "Automatic update checks are now the only background network connection and can be turned off in Settings -> Application -> Network.",
+      "Bundled the Inter font locally so the app never loads external font assets.",
+      "Added SignPath code signing and an upfront privacy notice to the Windows installer.",
+      "Updated the Settings -> About Discord button to point to the main community invite."
+    ]
+  },
+  {
+    "version": "0.5.1",
+    "date": "2026-12-05",
+    "title": "MIT licensing & workspace path hardening",
+    "summary": "Switched to the standard MIT license and tightened backend path validation.",
+    "highlights": [
+      "Moved Modly to the standard MIT license and removed non-MIT texture baker and UV unwrapper components.",
+      "Hardened API request path and ID validation to stay strictly inside their workspace folders."
+    ]
+  },
+  {
+    "version": "0.5.0",
+    "date": "2026-11-18",
+    "title": "Home page, Image Studio, Sculpt mode & Library",
+    "summary": "Major workspace upgrade with dedicated creation, editing, and asset management tools.",
+    "highlights": [
+      "Added the Home page, Library grid browser, Image Studio (background removal, crop, auto-frame), and top-bar Queue panel with run history.",
+      "Added Sculpt mode, multi-level mesh undo/redo, and a mesh edit panel with presets for 3D printing, games, and web.",
+      "Added real-world millimetre scale exports, OBJ material and texture exports, VRAM monitoring, and an interactive 3D loader.",
+      "Improved local API origin protection, incomplete model weight detection, and automatic backend port fallback."
+    ]
+  }
+]
