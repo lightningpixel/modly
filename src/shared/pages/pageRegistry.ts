@@ -3,13 +3,16 @@ import type { ComponentType } from 'react'
 // The app's pages, in one place. The sidebar, the page switch, the navigation
 // store and the agent all read this list: adding a page is one entry here.
 //
+// Extensions add pages too (`"type": "page"`); those are not in this list, they
+// come from the extensions store as `ext:<extension id>`.
+//
 // Plain data on purpose (no JSX, components loaded on demand), so the stores
 // and the agent's tools can import it, and so can the node tests.
 
-export type PageGroup = 'home' | 'create' | 'manage' | 'system'
+export type PageGroup = 'home' | 'create' | 'manage' | 'extensions' | 'system'
 
 /** Sidebar order; a group with no page is skipped. */
-export const PAGE_GROUPS: readonly PageGroup[] = ['home', 'create', 'manage', 'system']
+export const PAGE_GROUPS: readonly PageGroup[] = ['home', 'create', 'manage', 'extensions', 'system']
 
 /** One child of a 24×24 stroked SVG icon, as [tag, attributes]. */
 export type IconShape = readonly [
@@ -113,23 +116,48 @@ export const PAGES = [
   },
 ] as const satisfies readonly PageDefinition[]
 
-export type Page = (typeof PAGES)[number]['id']
+export type BuiltinPage = (typeof PAGES)[number]['id']
+export type ExtensionPage = `ext:${string}`
+export type Page = BuiltinPage | ExtensionPage
 
-export const PAGE_IDS: readonly Page[] = PAGES.map((p) => p.id)
+export const PAGE_IDS: readonly BuiltinPage[] = PAGES.map((p) => p.id)
 
-export function isPage(value: unknown): value is Page {
+export function isPage(value: unknown): value is BuiltinPage {
   return typeof value === 'string' && (PAGE_IDS as readonly string[]).includes(value)
 }
 
-export function getPage(id: Page): PageDefinition {
-  // Every Page id comes from PAGES, so the lookup always finds one.
+export function getPage(id: BuiltinPage): PageDefinition {
+  // Every BuiltinPage id comes from PAGES, so the lookup always finds one.
   return PAGES.find((p) => p.id === id) as PageDefinition
+}
+
+export function extensionPage(extensionId: string): ExtensionPage {
+  return `ext:${extensionId}`
+}
+
+export function isExtensionPage(page: Page): page is ExtensionPage {
+  return page.startsWith('ext:')
+}
+
+/** What the sidebar shows of a page. */
+export type SidebarPage = Pick<PageDefinition, 'id' | 'label' | 'group' | 'icon'>
+
+const DEFAULT_EXTENSION_ICON = 'M4 5h16v14H4zM4 9h16M8 5v4'
+
+/** The sidebar entry of an installed page extension. */
+export function extensionSidebarPage(ext: { id: string; name: string; icon?: string }): SidebarPage {
+  return {
+    id: extensionPage(ext.id),
+    label: ext.name,
+    group: 'extensions',
+    icon: [['path', { d: ext.icon ?? DEFAULT_EXTENSION_ICON }]],
+  }
 }
 
 /** The sidebar's sections: each group that has pages, in PAGE_GROUPS order. */
 export function pagesByGroup(
-  pages: readonly PageDefinition[] = PAGES,
-): { group: PageGroup; pages: PageDefinition[] }[] {
+  pages: readonly SidebarPage[] = PAGES,
+): { group: PageGroup; pages: SidebarPage[] }[] {
   return PAGE_GROUPS
     .map((group) => ({ group, pages: pages.filter((p) => p.group === group) }))
     .filter((section) => section.pages.length > 0)

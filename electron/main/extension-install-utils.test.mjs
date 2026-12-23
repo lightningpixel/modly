@@ -315,7 +315,9 @@ test('existing extension replacement accepts a validated type-compatible manifes
     ),
     {
       id: 'pixal3d',
+      isModel: true,
       isProcess: false,
+      isPage: false,
       isPythonProcess: false,
       entryFile: 'processor.js',
       hasNodes: false,
@@ -588,4 +590,22 @@ test('validateInstallManifest sees object-shaped scene slots as scene inputs', (
     id: 'proc', type: 'process', entry: 'processor.js',
     nodes: [{ id: 'run', inputs: [{ type: 'scene' }] }],
   }, files, 'repository'), /scene input and output are supported only for model nodes/)
+})
+
+test('a page extension needs its entry file and neither nodes nor a generator', () => {
+  const mod = loadModule()
+  const page = { id: 'sketch-editor', type: 'page', entry: 'ui/index.html' }
+  const files = (entry) => ({ hasEntryFile: (file) => file === entry, hasGeneratorFile: () => false })
+
+  const validated = mod.validateInstallManifest(page, files('ui/index.html'), 'repository')
+  assert.equal(validated.isPage, true)
+  assert.equal(validated.isModel, false)
+  assert.equal(validated.isProcess, false)
+  assert.equal(validated.entryFile, 'ui/index.html')
+  assert.throws(() => mod.validateInstallManifest(page, files('index.html'), 'repository'), /missing from repository/)
+  assert.deepEqual(mod.expectedModelIds(page), [])
+  assert.throws(
+    () => mod.assertCompatibleExtensionUpdateType(page, { id: 'sketch-editor', type: 'process' }),
+    /from page to process/,
+  )
 })

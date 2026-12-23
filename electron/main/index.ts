@@ -1,15 +1,17 @@
-import { app, BrowserWindow, shell, session } from 'electron'
+import { app, BrowserWindow, dialog, protocol, shell, session } from 'electron'
+import { existsSync } from 'fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { setupIpcHandlers } from './ipc-handlers'
 import { PythonBridge } from './python-bridge'
 import { logger, archiveCurrentSession } from './logger'
 import { initAutoUpdater } from './updater'
-import { syncBuiltinExtensions } from './builtin-sync'
+import { getBuiltinExtensionsDir, syncBuiltinExtensions } from './builtin-sync'
 import { reconcileInterruptedExtensionInstalls } from './extension-install-recovery'
 import { getSettings } from './settings-store'
 import { APP_HEADER, getAppSecret, isApiRequest, isAppNavigation } from './api-guard'
-import { handleThumbnailProtocol, registerThumbnailScheme } from './asset-thumbnail-protocol'
+import { handleThumbnailProtocol, THUMBNAIL_CUSTOM_SCHEME } from './asset-thumbnail-protocol'
+import { EXTENSION_PAGE_CUSTOM_SCHEME, handleExtensionPageProtocol } from './extension-pages-protocol'
 
 let mainWindow: BrowserWindow | null = null
 let pythonBridge: PythonBridge | null = null
@@ -60,8 +62,26 @@ function createWindow(): void {
 
     if (isMacQuitShortcut) {
       event.preventDefault()
-      app.quit()
+      // Closing the window quits the app, and asks about unsaved pages first.
+      mainWindow?.close()
     }
+  })
+
+  // An extension page with unsaved changes (a `beforeunload` handler) holds the
+  // window open; Electron does so silently, so the question is asked here.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    // The app is already quitting and its backend is stopped: staying would
+    // leave a dead window.
+    if (!pythonBridge || !mainWindow) { event.preventDefault(); return }
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type:      'question',
+      message:   'An extension page has unsaved changes.',
+      detail:    'They will be lost if you leave now.',
+      buttons:   ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId:  1,
+    })
+    if (choice === 0) event.preventDefault()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -89,7 +109,8 @@ function createWindow(): void {
 }
 
 app.setName('Modly')
-registerThumbnailScheme()
+// One call for every scheme: a second call drops the privileges of the first.
+protocol.registerSchemesAsPrivileged([THUMBNAIL_CUSTOM_SCHEME, EXTENSION_PAGE_CUSTOM_SCHEME])
 
 process.on('uncaughtException', (err) => {
   if ((err as NodeJS.ErrnoException).code === 'EPIPE') return
@@ -116,6 +137,12 @@ app.whenReady().then(async () => {
   })
 
   handleThumbnailProtocol()
+  handleExtensionPageProtocol((extensionId) => {
+    const { extensionsDir } = getSettings(app.getPath('userData'))
+    return [getBuiltinExtensionsDir(), extensionsDir]
+      .map((dir) => join(dir, extensionId))
+      .find((dir) => existsSync(dir)) ?? null
+  })
 
   // Sync built-in extensions from app resources to userData
   syncBuiltinExtensions()
@@ -146,8 +173,11 @@ app.whenReady().then(async () => {
     { urls: ['http://127.0.0.1/*', 'http://localhost/*'] },
     (details, callback) => {
       const port = pythonBridge?.getPort()
-      // Only the app window's own requests, never another webContents.
-      const fromAppWindow = mainWindow !== null && details.webContentsId === mainWindow.webContents.id
+      // Only the app window's own requests, never another webContents, nor an
+      // extension page: those are iframes, which share the window's webContents.
+      const fromAppWindow = mainWindow !== null
+        && details.webContentsId === mainWindow.webContents.id
+        && details.frame === mainWindow.webContents.mainFrame
       if (fromAppWindow && port !== undefined && isApiRequest(details.url, port)) {
         details.requestHeaders[APP_HEADER] = getAppSecret()
       }

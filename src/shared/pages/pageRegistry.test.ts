@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PAGES, PAGE_GROUPS, PAGE_IDS, getPage, isPage, pagesByGroup, type PageDefinition } from './pageRegistry'
+import {
+  PAGES, PAGE_GROUPS, PAGE_IDS, extensionPage, extensionSidebarPage, getPage, isExtensionPage, isPage, pagesByGroup, type PageDefinition,
+} from './pageRegistry'
 import { useNavStore } from '../stores/navStore'
 
 const page = (id: string, group: PageDefinition['group']): PageDefinition => ({
@@ -60,4 +62,24 @@ test('openExtension is navigate to the Extensions page on that extension', () =>
   assert.deepEqual(useNavStore.getState().params, { extension: 'hunyuan' })
   useNavStore.getState().clearParams()
   assert.equal(useNavStore.getState().params, null)
+})
+
+test('extension pages get their own sidebar group, above the system pages', () => {
+  const sketch = extensionSidebarPage({ id: 'sketch-editor', name: 'Sketch Editor', icon: 'M4 5h16' })
+  assert.deepEqual(sketch, { id: 'ext:sketch-editor', label: 'Sketch Editor', group: 'extensions', icon: [['path', { d: 'M4 5h16' }]] })
+  assert.ok(extensionSidebarPage({ id: 'x', name: 'X' }).icon.length > 0)
+  assert.deepEqual(pagesByGroup([...PAGES, sketch]).map((s) => s.group), ['home', 'create', 'manage', 'extensions', 'system'])
+  assert.ok(isExtensionPage(extensionPage('sketch-editor')))
+  assert.ok(!isExtensionPage('models'))
+  // The agent only goes to the app's own pages.
+  assert.ok(!isPage(extensionPage('sketch-editor')))
+})
+
+test('an extension page stays opened once visited', () => {
+  const nav = useNavStore.getState()
+  nav.navigate('ext:sketch-editor')
+  nav.navigate('home')
+  nav.navigate('ext:sketch-editor')
+  assert.equal(useNavStore.getState().currentPage, 'ext:sketch-editor')
+  assert.deepEqual(useNavStore.getState().openedExtensionPages, ['ext:sketch-editor'])
 })

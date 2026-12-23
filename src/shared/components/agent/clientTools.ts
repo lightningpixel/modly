@@ -2,7 +2,7 @@ import type { AnyExtension, ExtensionNode, Workflow } from '../../types/electron
 import type { AgentActionPayload, ClientToolEvent } from '../../utils/agentStream'
 import type { GenerationOptions, UiScale } from '../../stores/appStore'
 import type { Page } from '../../stores/navStore'
-import { PAGE_IDS, getPage, isPage } from '../../pages/pageRegistry'
+import { PAGE_IDS, getPage, isPage, type BuiltinPage } from '../../pages/pageRegistry'
 import type { GenerationApi, GenerationStoreActions } from '../../utils/generationRunner'
 import { createGenerationApi, runGeneration } from '../../utils/generationRunner'
 import { useAppStore } from '../../stores/appStore'
@@ -541,8 +541,8 @@ export const clientTools: Record<string, ClientTool> = {
     describe: (args) => `Go to the ${isPage(args.page) ? getPage(args.page).label : String(args.page ?? '?')} page`,
     check: (args) => (isPage(args.page) ? null : `page must be one of: ${PAGE_IDS.join(', ')}.`),
     async execute(args, deps) {
-      deps.navigate(args.page as Page)
-      return `Opened the ${getPage(args.page as Page).label} page.`
+      deps.navigate(args.page as BuiltinPage)
+      return `Opened the ${getPage(args.page as BuiltinPage).label} page.`
     },
   }),
 }
@@ -736,7 +736,7 @@ export function createClientToolDeps(): ClientToolDeps {
   const wfs = () => useWorkflowsStore.getState()
   return {
     extensions: {
-      list: () => [...ext().modelExtensions, ...ext().processExtensions],
+      list: () => [...ext().modelExtensions, ...ext().processExtensions, ...ext().pageExtensions],
       installFromGitHub: (url) => ext().installFromGitHub(url),
       uninstall: (id) => ext().uninstall(id),
       reload: () => ext().reload(),

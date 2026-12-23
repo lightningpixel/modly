@@ -72,6 +72,7 @@ import { SETUP_LAUNCHER_SOURCE } from './setup-launcher'
 import {
   assertCompatibleExtensionUpdateType,
   expectedModelIds,
+  extensionTypeOf,
   markExtensionInstallationInterrupted,
   parseGitHubRepoUrl,
   validateExtensionQuarantinePayload,
@@ -100,6 +101,7 @@ import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-se
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
+import { listPageAssets, readPageAsset, savePageAsset, validatePageManifest, type PageAssetSaveRequest } from './extension-pages'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
 import { ModelWeightOperations } from './model-weight-operations'
 import { readLocalFileBase64 } from './bounded-file-reader'
@@ -1277,8 +1279,9 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     description?: string; author?: string | { name?: string }
     source?: string; generator_class?: string
     // extension type
-    type?:  'model' | 'process'
+    type?:  'model' | 'process' | 'page'
     entry?: string
+    icon?:  string   // page extensions: path data of the sidebar icon
     model_sources?: unknown
     weight_groups?: unknown
     // Optional top-level fallbacks — applied to each node if not set on the node
@@ -1314,6 +1317,10 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       trusted:     builtin,
       source:      parsed.source,
       builtin,
+    }
+
+    if (parsed.type === 'page') {
+      return { ...common, type: 'page' as const, entry: validatePageManifest(parsed), icon: parsed.icon, nodes: [] }
     }
 
     if (parsed.model_sources !== undefined) {
@@ -1483,7 +1490,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       const previousManifest = JSON.parse(
         await readFile(join(destinationDir, 'manifest.json'), 'utf-8'),
       ) as ParsedManifest
-      if (previousManifest.type !== 'process') {
+      if (extensionTypeOf(previousManifest) === 'model') {
         await reloadAndValidateModelExtension(previousManifest, extensionId)
       }
     } catch (reloadError) {
@@ -1656,7 +1663,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       const manifestRaw = await readFile(manifestPath, 'utf-8')
       const manifest    = JSON.parse(manifestRaw) as ParsedManifest
 
-      const { id: rawManifestId, isProcess, entryFile, isPythonProcess, hasNodes } = validateInstallManifest(
+      const { id: rawManifestId, isModel, isProcess, isPage, entryFile, isPythonProcess, hasNodes } = validateInstallManifest(
         manifest,
         {
           hasEntryFile: (candidate) => existsSync(join(extractDir, candidate)),
@@ -1664,7 +1671,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         },
         'repository',
       )
-      if (!hasNodes) throw new Error('manifest.json: required field "nodes" missing or empty')
+      if (!isPage && !hasNodes) throw new Error('manifest.json: required field "nodes" missing or empty')
       const extensionId = assertSafeExtensionId(rawManifestId)
       manifest.id = extensionId
       trackedExtensionId = extensionId
@@ -1824,7 +1831,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
               child.on('error', reject)
             })
           }
-        } else {
+        } else if (isModel) {
           // 7c. Model extension: run setup.py directly (no FastAPI required)
           if (existsSync(join(destDir, 'setup.py'))) {
             emit({ step: 'setting_up', message: 'Setting up Python environment…' })
@@ -1886,7 +1893,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         await validateExtensionDestinationRegistration(
           destDir,
           async () => {
-            if (!isProcess) {
+            if (isModel) {
               await reloadAndValidateModelExtension(
                 manifest,
                 extensionId,
@@ -1919,7 +1926,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
               + `Restart Modly to retry recovery. Original failure: ${String(registrationError)}`,
             )
           }
-          if (!isProcess) {
+          if (isModel) {
             try {
               await quarantineModelExtensionRuntime(manifest, extensionId)
             } catch (runtimeQuarantineError) {
@@ -2013,7 +2020,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       }
       const manifestRaw = await readFile(join(extDir, 'manifest.json'), 'utf-8')
       const manifest = JSON.parse(manifestRaw) as ParsedManifest
-      const { isProcess } = validateInstallManifest(
+      const { isModel } = validateInstallManifest(
         manifest,
         {
           hasEntryFile: (candidate) => existsSync(join(extDir, candidate)),
@@ -2031,7 +2038,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
           suffix: String(Date.now()),
           quarantine: async () => {
             terminateProcessRunner(safeExtensionId)
-            if (!isProcess) {
+            if (isModel) {
               await quarantineModelExtensionRuntime(manifest, safeExtensionId)
             }
           },
@@ -2041,7 +2048,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
             (line) => logger.info(`[ext-repair] ${line}`),
           ),
           validate: async (validationCapability) => {
-            if (!isProcess) {
+            if (isModel) {
               await reloadAndValidateModelExtension(
                 manifest,
                 safeExtensionId,
@@ -2084,7 +2091,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       const manifestRaw = await readFile(manifestPath, 'utf-8')
       const manifest    = JSON.parse(manifestRaw) as ParsedManifest
 
-      const { id: rawManifestId, isProcess } = validateInstallManifest(
+      const { id: rawManifestId, isModel } = validateInstallManifest(
         manifest,
         {
           hasEntryFile:     (candidate) => existsSync(join(localPath, candidate)),
@@ -2141,7 +2148,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
             suffix: installSuffix,
             quarantine: async () => {
               terminateProcessRunner(extensionId)
-              if (!isProcess) {
+              if (isModel) {
                 await quarantineModelExtensionRuntime(manifest, extensionId)
               }
             },
@@ -2170,7 +2177,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
               await writeFile(join(linkPath, '.modly-local'), localPath, 'utf-8')
             },
             validate: async (validationCapability) => {
-              if (!isProcess) {
+              if (isModel) {
                 await reloadAndValidateModelExtension(
                   manifest,
                   extensionId,
@@ -2195,7 +2202,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         // Local links intentionally do not run setup. A fresh model that
         // cannot register remains linked, externally quarantined, and visible
         // only as a Repairable entry.
-        if (!isProcess && existsSync(linkPath)) {
+        if (isModel && existsSync(linkPath)) {
           const error = (
             `The local extension was linked, but it is not runtime-ready. `
             + `Click 'Repair' on its extension card, then retry. ${String(err)}`
@@ -2232,6 +2239,14 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
       return { success: false, error: String(err) }
     }
   })
+
+  // Library access for extension pages (see extension-pages.ts)
+  ipcMain.handle('extensions:listPageAssets', () =>
+    listPageAssets(getSettings(app.getPath('userData')).workspaceDir))
+  ipcMain.handle('extensions:readPageAsset', (_, workspacePath: unknown) =>
+    readPageAsset(getSettings(app.getPath('userData')).workspaceDir, workspacePath))
+  ipcMain.handle('extensions:savePageAsset', (_, request: PageAssetSaveRequest) =>
+    savePageAsset(getSettings(app.getPath('userData')).workspaceDir, request))
 
   // Run a process extension in an isolated worker thread
   ipcMain.handle('extensions:runProcess', async (_, extensionId: string, input: { filePath?: string; text?: string; texts?: (string | undefined)[]; nodeId?: string }, params: Record<string, unknown>) => {

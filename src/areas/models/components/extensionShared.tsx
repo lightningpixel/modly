@@ -69,7 +69,14 @@ export function formatBytes(bytes?: number): string {
 
 // ─── Small visual bits ────────────────────────────────────────────────────────
 
-export function TypePill({ type }: { type: 'model' | 'process' }): JSX.Element {
+export function TypePill({ type }: { type: AnyExtension['type'] }): JSX.Element {
+  if (type === 'page') {
+    return (
+      <span className="shrink-0 px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold uppercase tracking-wider bg-sky-500/10 text-sky-400 ring-1 ring-inset ring-sky-500/25">
+        Page
+      </span>
+    )
+  }
   return type === 'process' ? (
     <span className="shrink-0 px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
       Process
@@ -94,6 +101,13 @@ export function IOBadge({ node }: { node: ExtensionNode }): JSX.Element {
       <span className="px-1.5 py-0.5 rounded-[5px] bg-white/5 text-zinc-400">{node.output}</span>
     </span>
   )
+}
+
+/** Icon and color of an extension's type, on its card and in its drawer. */
+export function typeVisual(type: AnyExtension['type']): { icon: JSX.Element; color: string } {
+  if (type === 'model') return { icon: ICONS.spark, color: 'text-accent-light' }
+  if (type === 'page')  return { icon: ICONS.page, color: 'text-sky-400' }
+  return { icon: ICONS.cube, color: 'text-emerald-400' }
 }
 
 const LED_TONES = {
@@ -122,6 +136,11 @@ export const ICONS = {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" className="w-full h-full">
       <path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z" />
       <path d="m3 7 9 5 9-5M12 12v10" />
+    </svg>
+  ),
+  page: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" className="w-full h-full">
+      <path d="M4 5h16v14H4zM4 9h16M8 5v4" />
     </svg>
   ),
   spark: (

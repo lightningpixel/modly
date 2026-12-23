@@ -1,4 +1,4 @@
-import { app, protocol } from 'electron'
+import { app, protocol, type CustomScheme } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -9,11 +9,9 @@ export function getThumbnailsDir(): string {
   return join(app.getPath('userData'), 'thumbnails')
 }
 
-/** Must run before `app.whenReady()` resolves. */
-export function registerThumbnailScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    { scheme: THUMBNAIL_PROTOCOL, privileges: { standard: true, secure: true } },
-  ])
+export const THUMBNAIL_CUSTOM_SCHEME: CustomScheme = {
+  scheme: THUMBNAIL_PROTOCOL,
+  privileges: { standard: true, secure: true },
 }
 
 /**

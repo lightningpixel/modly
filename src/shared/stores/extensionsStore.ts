@@ -1,9 +1,9 @@
 import { create } from 'zustand'
-import type { ModelExtension, ProcessExtension, AnyExtension } from '@shared/types/electron.d'
+import type { ModelExtension, ProcessExtension, PageExtension, AnyExtension } from '@shared/types/electron.d'
 
 // ─── Re-exports for consumers ─────────────────────────────────────────────────
 
-export type { ModelExtension, ProcessExtension, AnyExtension }
+export type { ModelExtension, ProcessExtension, PageExtension, AnyExtension }
 
 
 export type InstallStep = 'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'
@@ -20,6 +20,9 @@ export interface InstallProgress {
 interface ExtensionsStore {
   modelExtensions:   ModelExtension[]
   processExtensions: ProcessExtension[]
+  pageExtensions:    PageExtension[]
+  /** Bumped to reload one extension's page; the others keep their state. */
+  pageRevisions:     Record<string, number>
   loading:           boolean
   installProgress:   InstallProgress | null
   installError:      string | null
@@ -33,13 +36,17 @@ interface ExtensionsStore {
   installFromLocal:  () => Promise<{ success: boolean; error?: string; cancelled?: boolean; needsRepair?: boolean }>
   uninstall:         (extensionId: string) => Promise<{ success: boolean; error?: string }>
   reload:            () => Promise<void>
+  reloadPage:        (extensionId: string) => void
   clearInstallState: () => void
 }
 
-export function partitionExtensionsByType(list: AnyExtension[]): {
+interface ExtensionsByType {
   modelExtensions: ModelExtension[]
   processExtensions: ProcessExtension[]
-} {
+  pageExtensions: PageExtension[]
+}
+
+export function partitionExtensionsByType(list: AnyExtension[]): ExtensionsByType {
   return {
     modelExtensions: list.filter((extension): extension is ModelExtension =>
       extension.type === 'model',
@@ -47,12 +54,24 @@ export function partitionExtensionsByType(list: AnyExtension[]): {
     processExtensions: list.filter((extension): extension is ProcessExtension =>
       extension.type === 'process',
     ),
+    pageExtensions: list.filter((extension): extension is PageExtension =>
+      extension.type === 'page',
+    ),
   }
+}
+
+/** The lists with `ext` added, in place of any extension of the same id. */
+function withExtension(state: ExtensionsByType, ext: AnyExtension): ExtensionsByType {
+  const others = [...state.modelExtensions, ...state.processExtensions, ...state.pageExtensions]
+    .filter((entry) => entry.id !== ext.id)
+  return partitionExtensionsByType([...others, ext])
 }
 
 export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
   modelExtensions:   [],
   processExtensions: [],
+  pageExtensions:    [],
+  pageRevisions:     {},
   loading:           false,
   installProgress:   null,
   installError:      null,
@@ -120,6 +139,7 @@ export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
       set((state) => ({
         modelExtensions:   state.modelExtensions.filter((e)   => e.id !== extensionId),
         processExtensions: state.processExtensions.filter((e) => e.id !== extensionId),
+        pageExtensions:    state.pageExtensions.filter((e)    => e.id !== extensionId),
       }))
     }
     return result
@@ -133,6 +153,12 @@ export const useExtensionsStore = create<ExtensionsStore>((set, get) => ({
       set({ loadErrors: result.errors ?? {} })
     }
     await get().loadExtensions()
+  },
+
+  reloadPage(extensionId: string) {
+    set((state) => ({
+      pageRevisions: { ...state.pageRevisions, [extensionId]: (state.pageRevisions[extensionId] ?? 0) + 1 },
+    }))
   },
 
   // ── Helpers ────────────────────────────────────────────────────────────────
@@ -167,35 +193,18 @@ async function installExtension(
 
       if (result.success && result.extension) {
         const ext = result.extension as AnyExtension
-        set((state) => {
-          if (ext.type === 'process') {
-            const filtered = state.processExtensions.filter((e) => e.id !== ext.id)
-            return {
-              processExtensions: [...filtered, ext],
-              modelExtensions: state.modelExtensions.filter((e) => e.id !== ext.id),
-              installProgress:   { step: 'done', extensionId: result.extensionId },
-              installError:      null,
-            }
-          } else {
-            const filtered = state.modelExtensions.filter((e) => e.id !== ext.id)
-            return {
-              modelExtensions: [...filtered, ext],
-              processExtensions: state.processExtensions.filter((e) => e.id !== ext.id),
-              installProgress: { step: 'done', extensionId: result.extensionId },
-              installError:    null,
-            }
-          }
-        })
+        set((state) => ({
+          ...withExtension(state, ext),
+          installProgress: { step: 'done', extensionId: result.extensionId },
+          installError:    null,
+        }))
+        // An update must not leave the previous version's page on screen.
+        if (ext.type === 'page') useExtensionsStore.getState().reloadPage(ext.id)
       } else if (result.needsRepair && result.extension) {
         const ext = result.extension as AnyExtension
         const error = result.error ?? 'Extension setup is incomplete. Click Repair and retry.'
         set((state) => ({
-          modelExtensions: ext.type === 'model'
-            ? [...state.modelExtensions.filter((entry) => entry.id !== ext.id), ext]
-            : state.modelExtensions.filter((entry) => entry.id !== ext.id),
-          processExtensions: ext.type === 'process'
-            ? [...state.processExtensions.filter((entry) => entry.id !== ext.id), ext]
-            : state.processExtensions.filter((entry) => entry.id !== ext.id),
+          ...withExtension(state, ext),
           loadErrors: { ...state.loadErrors, [ext.id]: error },
           installProgress: null,
           installError: error,

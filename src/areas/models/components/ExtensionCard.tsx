@@ -12,6 +12,7 @@ import {
   TypePill,
   extInstallSummary,
   getNodeState,
+  typeVisual,
 } from './extensionShared'
 
 interface Props {
@@ -32,6 +33,7 @@ export function ExtensionCard({
   onInstall, onInstallAll, onPauseDownload, onCancelDownload, onOpen,
 }: Props): JSX.Element {
   const isModel = ext.type === 'model'
+  const visual  = typeVisual(ext.type)
   const isLocal = typeof ext.source === 'string' && ext.source.startsWith('local://')
   const { total, done, installing, hasAvailable } = extInstallSummary(ext, installedIds, downloading)
 
@@ -70,8 +72,8 @@ export function ExtensionCard({
     >
       {/* Header */}
       <div className="flex items-start gap-3">
-        <div className={`shrink-0 w-10 h-10 p-2.5 rounded-[11px] bg-zinc-800 ring-1 ring-inset ring-zinc-700/50 ${isModel ? 'text-accent-light' : 'text-emerald-400'}`}>
-          {isModel ? ICONS.spark : ICONS.cube}
+        <div className={`shrink-0 w-10 h-10 p-2.5 rounded-[11px] bg-zinc-800 ring-1 ring-inset ring-zinc-700/50 ${visual.color}`}>
+          {visual.icon}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">

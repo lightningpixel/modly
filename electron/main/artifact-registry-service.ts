@@ -47,6 +47,8 @@ export interface WorkspaceAssetLibraryRequest {
   workspaceDir: string
   /** Modly-owned thumbnail cache; when set, renderable entries carry their cached `thumbnailUrl`. */
   thumbnailsDir?: string
+  /** Also lists the files the Library has no type for, which it hides. */
+  includeUnsupported?: boolean
 }
 
 export interface WorkspaceAssetLibraryReadRequest extends WorkspaceAssetLibraryRequest {
@@ -287,7 +289,7 @@ export async function listWorkspaceAssetLibrary(request: WorkspaceAssetLibraryRe
   try {
     const workspacePaths = (await Promise.all(ALLOWED_ROOTS.map((root) => collectFiles(request.workspaceDir, root)))).flat().sort()
     const entries = await Promise.all(workspacePaths.map((workspacePath) => buildEntry(request.workspaceDir, workspacePath, request.thumbnailsDir)))
-    return { success: true, entries: entries.filter((entry) => entry.state !== 'unsupported') }
+    return { success: true, entries: request.includeUnsupported ? entries : entries.filter((entry) => entry.state !== 'unsupported') }
   } catch (error) {
     return { success: false, error: libraryError('list-failed', error instanceof Error ? error.message : String(error)) }
   }

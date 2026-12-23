@@ -1,0 +1,57 @@
+/**
+ * The script a page loads from /__modly/host.js. It defines `window.modly`,
+ * whose calls travel over a MessagePort handed over by the app (see
+ * src/shared/pages/ExtensionPages.tsx). Plain browser JavaScript, kept as a
+ * string: it is served to the pages, never run here.
+ */
+export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
+  'use strict'
+  const pending = new Map()
+  let port = null
+  let lastId = 0
+
+  const ready = new Promise((resolve) => {
+    window.addEventListener('message', function onConnect(event) {
+      if (event.source !== window.parent || !event.data || event.data.type !== 'modly:connect') return
+      window.removeEventListener('message', onConnect)
+      port = event.ports[0]
+      port.onmessage = ({ data }) => {
+        const call = pending.get(data.id)
+        if (!call) return
+        pending.delete(data.id)
+        if ('error' in data) call.reject(new Error(data.error))
+        else call.resolve(data.result)
+      }
+      resolve(Object.freeze(event.data.info))
+    })
+  })
+
+  async function call(method, params) {
+    await ready
+    return new Promise((resolve, reject) => {
+      const id = ++lastId
+      pending.set(id, { resolve, reject })
+      port.postMessage({ id, method, params })
+    })
+  }
+
+  async function toBytes(data) {
+    if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer())
+    if (data instanceof ArrayBuffer) return new Uint8Array(data)
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    if (typeof data === 'string') return new TextEncoder().encode(data)
+    throw new TypeError('modly.library.save: bytes must be a Blob, a buffer or a string')
+  }
+
+  window.modly = Object.freeze({
+    ready,
+    library: Object.freeze({
+      list: () => call('library.list'),
+      read: (path) => call('library.read', { path }),
+      save: async ({ name, bytes, overwrite = false }) =>
+        call('library.save', { name, bytes: await toBytes(bytes), overwrite }),
+    }),
+  })
+  window.parent.postMessage({ type: 'modly:hello' }, '*')
+})()
+`

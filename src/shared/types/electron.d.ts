@@ -106,7 +106,30 @@ export interface ProcessExtension {
   manifestError?: 'missing' | 'invalid' | 'incomplete'
 }
 
-export type AnyExtension = ModelExtension | ProcessExtension
+/** Adds a page to the sidebar, shown in an isolated iframe. */
+export interface PageExtension {
+  type:         'page'
+  id:           string
+  name:         string
+  version?:     string
+  description?: string
+  author?:      string
+  trusted:      boolean
+  builtin:      boolean
+  source?:      string
+  localPath?:   string
+  entry:        string
+  /** Path data of a 24x24 stroked SVG icon */
+  icon?:        string
+  /** Always empty: a page has no workflow nodes */
+  nodes:        ExtensionNode[]
+  /** Folder exists but is not a loadable extension — see manifestError */
+  corrupted?:   boolean
+  /** Why the folder is corrupted: manifest gone, manifest unparseable, or install never completed */
+  manifestError?: 'missing' | 'invalid' | 'incomplete'
+}
+
+export type AnyExtension = ModelExtension | ProcessExtension | PageExtension
 
 // ─── Process runner types ─────────────────────────────────────────────────────
 
@@ -384,6 +407,9 @@ declare global {
         repair:      (extensionId: string) => Promise<{ success: boolean; error?: string }>
         reload:      () => Promise<{ success: boolean; error?: string; errors?: Record<string, string> }>
         runProcess:  (extensionId: string, input: ProcessInput, params: Record<string, unknown>) => Promise<{ success: boolean; result?: ProcessResult; error?: string }>
+        listPageAssets: () => Promise<AssetLibraryListResult>
+        readPageAsset: (workspacePath: string) => Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>
+        savePageAsset: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite?: boolean }) => Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
         onInstallProgress: (cb: (data: {
           step:          'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'
           percent?:      number

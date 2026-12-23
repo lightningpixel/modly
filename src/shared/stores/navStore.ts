@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-// Relative and type-only, so the store loads under `node --test`.
-import type { Page } from '../pages/pageRegistry'
+// Relative, so the store loads under `node --test`.
+import { isExtensionPage, type Page } from '../pages/pageRegistry'
 import { readStartPage } from '../pages/startPage'
 
 export type { Page }
@@ -12,6 +12,8 @@ interface NavState {
   currentPage: Page
   /** Target of the last navigate() call; the page reads it, then clears it. */
   params: PageParams | null
+  /** Extension pages opened since launch: they stay mounted once left. */
+  openedExtensionPages: readonly Page[]
   navigate: (page: Page, params?: PageParams) => void
   /** Opens the Extensions page on one extension. */
   openExtension: (extensionId: string) => void
@@ -21,7 +23,14 @@ interface NavState {
 export const useNavStore = create<NavState>((set, get) => ({
   currentPage: readStartPage(),
   params: null,
-  navigate: (page, params) => set({ currentPage: page, params: params ?? null }),
+  openedExtensionPages: [],
+  navigate: (page, params) => set((state) => ({
+    currentPage: page,
+    params: params ?? null,
+    openedExtensionPages: isExtensionPage(page) && !state.openedExtensionPages.includes(page)
+      ? [...state.openedExtensionPages, page]
+      : state.openedExtensionPages,
+  })),
   openExtension: (extensionId) => get().navigate('models', { extension: extensionId }),
   clearParams: () => set({ params: null }),
 }))

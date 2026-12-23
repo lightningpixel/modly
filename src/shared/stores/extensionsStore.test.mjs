@@ -47,3 +47,15 @@ test('extension list keeps an interrupted model in the model store with recovery
   assert.deepEqual(result.modelExtensions, [pendingModel])
   assert.deepEqual(result.processExtensions, [processExtension])
 })
+
+test('page extensions have their own list, and a page reloads without touching the others', () => {
+  const { partitionExtensionsByType, useExtensionsStore } = loadModule()
+  const page = { type: 'page', id: 'sketch-editor', name: 'Sketch Editor', trusted: false, builtin: false, entry: 'index.html', nodes: [] }
+
+  const result = partitionExtensionsByType([page])
+  assert.deepEqual(result.pageExtensions, [page])
+  assert.deepEqual([...result.modelExtensions, ...result.processExtensions], [])
+
+  useExtensionsStore.getState().reloadPage('sketch-editor')
+  assert.deepEqual(useExtensionsStore.getState().pageRevisions, { 'sketch-editor': 1 })
+})

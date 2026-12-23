@@ -322,6 +322,14 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
       ): Promise<{ success: boolean; result?: { filePath?: string; text?: string }; error?: string }> =>
         ipcRenderer.invoke('extensions:runProcess', extensionId, input, params) as Promise<{ success: boolean; result?: { filePath?: string; text?: string }; error?: string }>,
 
+      // Library access for extension pages
+      listPageAssets: (): Promise<AssetLibraryListResult> =>
+        ipcRenderer.invoke('extensions:listPageAssets') as Promise<AssetLibraryListResult>,
+      readPageAsset: (workspacePath: string): Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }> =>
+        ipcRenderer.invoke('extensions:readPageAsset', workspacePath) as Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>,
+      savePageAsset: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite?: boolean }): Promise<{ success: true; workspacePath: string } | { success: false; error: string }> =>
+        ipcRenderer.invoke('extensions:savePageAsset', request) as Promise<{ success: true; workspacePath: string } | { success: false; error: string }>,
+
       onInstallProgress: (cb: (data: {
         step: 'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'
         percent?: number

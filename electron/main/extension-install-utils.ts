@@ -9,11 +9,15 @@ import {
   type WeightVariantNode,
 } from './model-sources'
 import { assertSafeExtensionEntry } from './extension-path-guard'
+import { validatePageManifest } from './extension-pages'
+
+export type ExtensionType = 'model' | 'process' | 'page'
 
 export interface InstallManifest {
   id?: string
-  type?: 'model' | 'process'
+  type?: ExtensionType
   entry?: string
+  icon?: string
   generator_class?: string
   model_sources?: unknown
   params_schema?: unknown
@@ -33,7 +37,9 @@ export interface InstallManifest {
 
 export interface ValidatedInstallManifest {
   id: string
+  isModel: boolean
   isProcess: boolean
+  isPage: boolean
   isPythonProcess: boolean
   entryFile: string
   hasNodes: boolean
@@ -121,6 +127,11 @@ export function parseGitHubRepoUrl(input: string): { owner: string; repo: string
   return { owner, repo }
 }
 
+/** The type a manifest declares; anything unknown is a model, as it always was. */
+export function extensionTypeOf(manifest: { type?: unknown }): ExtensionType {
+  return manifest.type === 'process' || manifest.type === 'page' ? manifest.type : 'model'
+}
+
 export type IncompleteInstallRecoveryAction =
   | 'none'
   | 'remove-incomplete'
@@ -135,6 +146,22 @@ export function validateInstallManifest(
   sourceLabel: string,
 ): ValidatedInstallManifest {
   if (!manifest.id) throw new Error('manifest.json: required field "id" missing')
+
+  if (manifest.type === 'page') {
+    const entryFile = validatePageManifest(manifest)
+    if (!opts.hasEntryFile(entryFile)) {
+      throw new Error(`manifest.json: entry file "${entryFile}" missing from ${sourceLabel}`)
+    }
+    return {
+      id: manifest.id,
+      isModel: false,
+      isProcess: false,
+      isPage: true,
+      isPythonProcess: false,
+      entryFile,
+      hasNodes: false,
+    }
+  }
 
   const isProcess = manifest.type === 'process'
   const entryFile = isProcess
@@ -190,7 +217,9 @@ export function validateInstallManifest(
 
   return {
     id: manifest.id,
+    isModel: !isProcess,
     isProcess,
+    isPage: false,
     isPythonProcess: isProcess && entryFile.endsWith('.py'),
     entryFile,
     hasNodes: nodes.length > 0,
@@ -208,8 +237,8 @@ export function assertCompatibleExtensionUpdateType(
   currentManifest: InstallManifest,
   nextManifest: InstallManifest,
 ): void {
-  const currentType = currentManifest.type === 'process' ? 'process' : 'model'
-  const nextType = nextManifest.type === 'process' ? 'process' : 'model'
+  const currentType = extensionTypeOf(currentManifest)
+  const nextType = extensionTypeOf(nextManifest)
   if (currentType !== nextType) {
     throw new Error(
       `Cannot update an extension from ${currentType} to ${nextType}. `
@@ -285,7 +314,7 @@ export function markExtensionInstallationInterrupted<T extends object>(
 }
 
 export function expectedModelIds(manifest: InstallManifest): string[] {
-  if (manifest.type === 'process') return []
+  if (extensionTypeOf(manifest) !== 'model') return []
   if (typeof manifest.id !== 'string' || !manifest.id) {
     throw new Error('manifest.json: required field "id" missing')
   }

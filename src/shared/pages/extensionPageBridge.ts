@@ -1,0 +1,69 @@
+import type { AssetLibraryListResult } from '../types/assetLibrary'
+
+// The app's side of `window.modly`: answers the calls an extension page makes.
+// The page is untrusted input, so each call is checked here, and again in main
+// for paths, names and sizes. Free of React and Electron, for the node tests.
+
+/** Bumped when a call changes; 0 while the API is experimental. */
+export const PAGE_API_VERSION = 0
+
+/** A Library asset as pages see it. */
+export interface PageLibraryAsset {
+  path: string
+  name: string
+  /** 'mesh', 'rigged-mesh', 'animation-motion'…; null for a file the Library has no type for. */
+  kind: string | null
+  updatedAt: string | null
+}
+
+export interface PageBridgeHost {
+  list: () => Promise<AssetLibraryListResult>
+  read: (path: string) => Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>
+  save: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite: boolean }) =>
+    Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
+}
+
+export type PageReply = { id: number } & ({ result: unknown } | { error: string })
+
+async function run(extensionId: string, method: unknown, params: Record<string, unknown>, host: PageBridgeHost): Promise<unknown> {
+  switch (method) {
+    case 'library.list': {
+      const listed = await host.list()
+      if (!listed.success) throw new Error(listed.error.message)
+      return listed.entries.map((entry): PageLibraryAsset => ({
+        path: entry.workspacePath,
+        name: entry.displayName,
+        kind: entry.capability ?? null,
+        updatedAt: entry.updatedAt ?? null,
+      }))
+    }
+    case 'library.read': {
+      if (typeof params.path !== 'string') throw new Error('library.read needs a path')
+      const read = await host.read(params.path)
+      if (!read.success) throw new Error(read.error)
+      return read.bytes
+    }
+    case 'library.save': {
+      const { name, bytes, overwrite } = params
+      if (typeof name !== 'string') throw new Error('library.save needs a file name')
+      if (!(bytes instanceof Uint8Array)) throw new Error('library.save needs bytes')
+      // The folder comes from the extension's own id, never from the page.
+      const saved = await host.save({ extensionId, name, bytes, overwrite: overwrite === true })
+      if (!saved.success) throw new Error(saved.error)
+      return { path: saved.workspacePath }
+    }
+    default:
+      throw new Error(`Modly has no page call named "${String(method)}"`)
+  }
+}
+
+/** Runs one message of a page; null when it isn't a call at all. */
+export async function answerPageCall(extensionId: string, message: unknown, host: PageBridgeHost): Promise<PageReply | null> {
+  const { id, method, params } = (message ?? {}) as { id?: unknown; method?: unknown; params?: unknown }
+  if (typeof id !== 'number') return null
+  try {
+    return { id, result: await run(extensionId, method, (params ?? {}) as Record<string, unknown>, host) }
+  } catch (error) {
+    return { id, error: error instanceof Error ? error.message : String(error) }
+  }
+}

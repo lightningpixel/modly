@@ -14,13 +14,14 @@ import { ICONS, nodeHasManagedWeights, type DownloadMap } from './components/ext
 
 // ─── Filters & sorts ──────────────────────────────────────────────────────────
 
-type FilterId = 'all' | 'process' | 'model' | 'official'
+type FilterId = 'all' | 'process' | 'model' | 'page' | 'official'
 type SortId   = 'name' | 'type'
 
 const FILTERS: { id: FilterId; label: string }[] = [
   { id: 'all',      label: 'All' },
   { id: 'process',  label: 'Processors' },
   { id: 'model',    label: 'Models' },
+  { id: 'page',     label: 'Pages' },
   { id: 'official', label: 'Official' },
 ]
 
@@ -50,6 +51,7 @@ export default function ModelsPage(): JSX.Element {
   // Extensions store
   const modelExtensions   = useExtensionsStore((s) => s.modelExtensions)
   const processExtensions = useExtensionsStore((s) => s.processExtensions)
+  const pageExtensions    = useExtensionsStore((s) => s.pageExtensions)
   const extLoading        = useExtensionsStore((s) => s.loading)
   const installProgress   = useExtensionsStore((s) => s.installProgress)
   const installError      = useExtensionsStore((s) => s.installError)
@@ -62,8 +64,8 @@ export default function ModelsPage(): JSX.Element {
   const clearInstall      = useExtensionsStore((s) => s.clearInstallState)
 
   const allExtensions: AnyExtension[] = useMemo(
-    () => [...modelExtensions, ...processExtensions],
-    [modelExtensions, processExtensions],
+    () => [...modelExtensions, ...processExtensions, ...pageExtensions],
+    [modelExtensions, processExtensions, pageExtensions],
   )
 
   // Model weight state (needed for node install status + uninstall cleanup)
@@ -371,6 +373,7 @@ export default function ModelsPage(): JSX.Element {
     all:      allExtensions.length,
     process:  allExtensions.filter((e) => e.type === 'process').length,
     model:    allExtensions.filter((e) => e.type === 'model').length,
+    page:     allExtensions.filter((e) => e.type === 'page').length,
     official: allExtensions.filter((e) => e.trusted).length,
   }), [allExtensions])
 
@@ -383,6 +386,7 @@ export default function ModelsPage(): JSX.Element {
       }
       if (filter === 'process')  return e.type === 'process'
       if (filter === 'model')    return e.type === 'model'
+      if (filter === 'page')     return e.type === 'page'
       if (filter === 'official') return e.trusted
       return true
     })
@@ -395,6 +399,7 @@ export default function ModelsPage(): JSX.Element {
 
   const processList = filteredExtensions.filter((e) => e.type === 'process')
   const modelList   = filteredExtensions.filter((e) => e.type === 'model')
+  const pageList    = filteredExtensions.filter((e) => e.type === 'page')
   const grouped     = filter === 'all' || filter === 'official'
 
   const selectedExt = selectedId ? allExtensions.find((e) => e.id === selectedId) ?? null : null
@@ -442,6 +447,7 @@ export default function ModelsPage(): JSX.Element {
             {' · '}
             <b className="font-semibold text-zinc-200">{counts.process}</b> processors,{' '}
             <b className="font-semibold text-zinc-200">{counts.model}</b> models
+            {counts.page > 0 && <>, <b className="font-semibold text-zinc-200">{counts.page}</b> {counts.page === 1 ? 'page' : 'pages'}</>}
           </p>
         </div>
         <div className="flex gap-2.5 shrink-0">
@@ -708,6 +714,23 @@ export default function ModelsPage(): JSX.Element {
                 </div>
                 <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
                   {modelList.map((ext) => (
+                    <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {pageList.length > 0 && (
+              <section className="mt-8 first:mt-1">
+                <div className="flex items-center gap-2.5 mb-3.5 px-0.5">
+                  <span className="w-6 h-6 p-[5px] rounded-[7px] grid place-items-center bg-sky-500/10 text-sky-400 ring-1 ring-inset ring-sky-500/25">
+                    {ICONS.page}
+                  </span>
+                  <h2 className="text-[13px] font-semibold text-zinc-200 tracking-wide">Pages</h2>
+                  <span className="font-mono text-[11px] text-zinc-600">{pageList.length}</span>
+                  <span className="flex-1 h-px bg-zinc-800" />
+                </div>
+                <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(296px, 1fr))' }}>
+                  {pageList.map((ext) => (
                     <ExtensionCard key={ext.id} ext={ext} loadError={extLoadError(ext)} {...cardHandlers} />
                   ))}
                 </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AnyExtension, ExtensionNode, SharedWeightGroupState } from '@shared/types/electron.d'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
+import { extensionPage } from '@shared/pages/pageRegistry'
 import {
   DownloadMap,
   ICONS,
@@ -12,6 +13,7 @@ import {
   extInstallSummary,
   formatBytes,
   getNodeState,
+  typeVisual,
 } from './extensionShared'
 import { finishExtensionRepair, isExtensionRepairable } from '../utils'
 
@@ -52,6 +54,8 @@ export function ExtensionDrawer({
   const [variantError, setVariantError] = useState<string | null>(null)
 
   const isModel     = ext.type === 'model'
+  const isPage      = ext.type === 'page'
+  const visual      = typeVisual(ext.type)
   // Built-ins are corrupted-flagged too (builtin-sync repairs them on restart),
   // but they can't be deleted — show the banner without the delete action.
   const isCorrupted = !!ext.corrupted
@@ -88,7 +92,10 @@ export function ExtensionDrawer({
     try {
       const result = await window.electron.extensions.reload()
       if (!result.success) setSyncError(result.error ?? 'Sync failed')
-      else onSynced()
+      else {
+        if (isPage) useExtensionsStore.getState().reloadPage(ext.id)
+        onSynced()
+      }
     } catch (e) {
       setSyncError(String(e))
     } finally {
@@ -148,8 +155,8 @@ export function ExtensionDrawer({
             </button>
           )}
           <div className="flex items-center gap-3.5 pr-8">
-            <div className={`shrink-0 w-[52px] h-[52px] p-3 rounded-[13px] bg-zinc-800 ring-1 ring-inset ring-zinc-700/50 ${isModel ? 'text-accent-light' : 'text-emerald-400'}`}>
-              {isModel ? ICONS.spark : ICONS.cube}
+            <div className={`shrink-0 w-[52px] h-[52px] p-3 rounded-[13px] bg-zinc-800 ring-1 ring-inset ring-zinc-700/50 ${visual.color}`}>
+              {visual.icon}
             </div>
             <div className="min-w-0">
               <h3 className="text-lg font-semibold text-zinc-100 leading-tight truncate">{ext.name}</h3>
@@ -243,7 +250,7 @@ export function ExtensionDrawer({
             </div>
           )}
 
-          <div className="mb-6">
+          <div hidden={isPage} className="mb-6">
             <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-zinc-600 mb-2.5">
               {isModel ? `Nodes · ${done}/${total} installed` : `Actions · ${total}`}
             </div>
@@ -397,8 +404,8 @@ export function ExtensionDrawer({
               <dd className="text-zinc-400 text-right font-mono text-[11.5px] max-w-[230px] truncate" style={{ direction: 'rtl' }} title={localPath ?? ext.source ?? undefined}>
                 {localPath ?? ext.source ?? (ext.builtin ? 'Built-in' : '—')}
               </dd>
-              <dt className="text-zinc-600">Nodes</dt>
-              <dd className="text-zinc-400 text-right font-mono text-[11.5px]">{ext.nodes.length}</dd>
+              <dt hidden={isPage} className="text-zinc-600">Nodes</dt>
+              <dd hidden={isPage} className="text-zinc-400 text-right font-mono text-[11.5px]">{ext.nodes.length}</dd>
             </dl>
           </div>
         </div>
@@ -438,10 +445,10 @@ export function ExtensionDrawer({
             </button>
           ) : (
             <button
-              onClick={returnAction?.onClick ?? (() => { onClose(); navigate('workflows') })}
+              onClick={returnAction?.onClick ?? (() => { onClose(); navigate(isPage ? extensionPage(ext.id) : 'workflows') })}
               className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-[9px] text-xs font-semibold bg-accent text-white hover:bg-accent-dark transition-colors"
             >
-              {returnAction?.label ?? 'Use in workflow'}
+              {returnAction?.label ?? (isPage ? 'Open page' : 'Use in workflow')}
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 6l6 6-6 6" />
               </svg>
