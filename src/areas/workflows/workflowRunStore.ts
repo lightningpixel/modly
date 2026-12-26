@@ -455,12 +455,8 @@ async function executeExtensionNode(
         : norm
     }
     if (nodeInputText !== undefined && nodeInputText.trim().length > 0) {
-      // With several text slots the prompt is the first connected one, whatever the edge order.
-      const prompt = nodeInputTexts.find((t) => t !== undefined) ?? nodeInputText
-      extraParams.prompt = prompt
-      extraParams.text   = prompt
-      // Per-slot texts, like process nodes: null = slot without text.
-      if (nodeInputTexts.length > 0) extraParams.texts = Array.from({ length: ext.inputs?.length ?? 0 }, (_, i) => nodeInputTexts[i] ?? null)
+      extraParams.prompt = nodeInputText
+      extraParams.text   = nodeInputText
     }
     if (extraImagePaths.length > 0) {
       extraParams.extra_image_paths = extraImagePaths
