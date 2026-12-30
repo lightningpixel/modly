@@ -7,6 +7,7 @@ import { openImageTo3D } from '@areas/generate/useImageTo3D'
 import { IMAGE_TO_3D_EXTENSION_ID } from '@areas/generate/imageTo3DWorkflow'
 import type { AnyExtension, ModelExtension, SharedWeightGroupState } from '@shared/types/electron.d'
 import { deleteModelsThenUninstallExtension, formatModelName, installModelAndRefresh, installModelQueue } from './utils'
+import { clearPageData } from '@shared/pages/clearPageData'
 import { ExtensionCard } from './components/ExtensionCard'
 import type { ExtensionNode } from './components/ExtensionCard'
 import { ExtensionDrawer } from './components/ExtensionDrawer'
@@ -78,6 +79,7 @@ export default function ModelsPage(): JSX.Element {
   const [uninstallTarget, setUninstallTarget] = useState<string | null>(null)
   const [uninstallError,  setUninstallError]  = useState<string | null>(null)
   const [modelsToDelete,  setModelsToDelete]  = useState<Set<string>>(new Set())
+  const [deletePageData,  setDeletePageData]  = useState(false)
 
   // Search / filter / sort / detail drawer
   const [search, setSearch]       = useState('')
@@ -337,6 +339,7 @@ export default function ModelsPage(): JSX.Element {
     } else {
       setModelsToDelete(new Set())
     }
+    setDeletePageData(false)
     setUninstallTarget(extId)
   }
 
@@ -347,12 +350,21 @@ export default function ModelsPage(): JSX.Element {
       (modelId) => modelId === `${extId}/*`
         ? window.electron.model.deleteExtensionWeights(extId)
         : window.electron.model.delete(modelId),
-      uninstallExt,
+      // Already gone when retrying after its data could not be deleted.
+      async (id) => allExtensions.some((e) => e.id === id) ? uninstallExt(id) : { success: true },
     )
     if (!result.success) {
       // Keep the dialog open so the failure is visible (locked folder, etc.)
       setUninstallError(result.error ?? 'Could not delete the extension folder.')
       return
+    }
+    if (deletePageData) {
+      try {
+        await clearPageData(extId)
+      } catch (err) {
+        setUninstallError(`The extension is uninstalled, but its data could not be deleted: ${err instanceof Error ? err.message : String(err)}. Click Uninstall to retry.`)
+        return
+      }
     }
     setUninstallError(null)
     setUninstallTarget(null)
@@ -804,9 +816,14 @@ export default function ModelsPage(): JSX.Element {
                     <h2 className="text-base font-semibold text-zinc-100 leading-tight">
                       Uninstall &ldquo;{ext?.name ?? uninstallTarget}&rdquo;?
                     </h2>
-                    <p className="text-xs text-zinc-500 leading-relaxed">
-                      The extension folder will be permanently deleted.
-                    </p>
+                    {/* No extension left: only the deletion of its data is being retried. */}
+                    {ext && (
+                      <p className="text-xs text-zinc-500 leading-relaxed">
+                        {ext.source?.startsWith('local://')
+                          ? 'Only the link is removed. Your source folder is kept.'
+                          : 'The extension folder will be permanently deleted.'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -864,6 +881,21 @@ export default function ModelsPage(): JSX.Element {
                       )
                     })}
                   </div>
+                )}
+
+                {ext?.type === 'page' && (
+                  <label className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-zinc-800/60 border border-zinc-700/40 cursor-pointer hover:border-zinc-600/60 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deletePageData}
+                      onChange={(e) => setDeletePageData(e.target.checked)}
+                      className="accent-accent w-3.5 h-3.5 rounded shrink-0"
+                    />
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-xs text-zinc-200">Also delete the page&apos;s data</span>
+                      <span className="text-[11px] text-zinc-500">Drafts and preferences. Files saved to the Library are kept.</span>
+                    </span>
+                  </label>
                 )}
 
                 {uninstallError && (

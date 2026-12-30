@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { EXTENSION_PAGE_CLEAR_SCRIPT } from './extension-page-clear-script'
 import {
   EXTENSION_PAGE_CSP, listPageAssets, readPageAsset, respondToExtensionPageRequest, savePageAsset, validatePageManifest,
 } from './extension-pages'
@@ -117,4 +118,31 @@ test('a page saves to its own Exports folder, never over another file unless ask
   } finally {
     await rm(workspace, { recursive: true, force: true })
   }
+})
+
+test('the cleanup page is served once the extension is uninstalled', async () => {
+  const get = (path: string) => respondToExtensionPageRequest(`modly-ext://sketch-editor${path}`, () => null)
+  const html = await get('/__modly/clear.html')
+  assert.equal(html.status, 200)
+  assert.match(String(html.headers['content-type']), /text\/html/)
+  assert.equal((await get('/__modly/clear.js')).status, 200)
+  assert.equal((await get('/index.html')).status, 404)
+})
+
+test('the cleanup page only erases on the order of the app', async () => {
+  let onMessage: (event: unknown) => Promise<void> = async () => {}
+  let erased = 0
+  const parent = { postMessage: () => {} }
+  const window = {
+    parent,
+    addEventListener: (_: string, listener: typeof onMessage) => { onMessage = listener },
+    removeEventListener: () => {},
+  }
+  const run = new Function('window', 'localStorage', 'indexedDB', 'caches', 'navigator', EXTENSION_PAGE_CLEAR_SCRIPT)
+  run(window, { clear: () => { erased++ } }, { databases: async () => [] }, undefined, {})
+  assert.equal(erased, 0)
+  await onMessage({ source: {}, data: { type: 'modly:clear' } })
+  assert.equal(erased, 0)
+  await onMessage({ source: parent, data: { type: 'modly:clear' } })
+  assert.equal(erased, 1)
 })

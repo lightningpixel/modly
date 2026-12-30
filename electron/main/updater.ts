@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { hasUnsavedExtensionPage } from './extension-page-unsaved'
 import { logger } from './logger'
 import { getSettings } from './settings-store'
 
@@ -45,7 +46,13 @@ export function initAutoUpdater(getWindow: WindowGetter): void {
     }
   })
 
-  autoUpdater.on('update-downloaded', (info) => {
+  autoUpdater.on('update-downloaded', async (info) => {
+    if (await hasUnsavedExtensionPage(getWindow()?.webContents.mainFrame.frames ?? [])) {
+      // autoInstallOnAppQuit applies it at the next quit; the periodic check
+      // also comes back here, and applies it once the page is saved.
+      logger.info(`[updater] Patch ${info.version} downloaded — waiting: an extension page has unsaved changes`)
+      return
+    }
     logger.info(`[updater] Patch ${info.version} downloaded — applying now`)
     getWindow()?.webContents.send('updater:applying', { version: info.version })
     // Small delay so the renderer can render the "Applying…" panel before quit

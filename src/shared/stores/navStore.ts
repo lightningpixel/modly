@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 // Relative, so the store loads under `node --test`.
-import { isExtensionPage, type Page } from '../pages/pageRegistry'
+import { extensionPage, isExtensionPage, type Page } from '../pages/pageRegistry'
 import { readStartPage } from '../pages/startPage'
+import { useExtensionsStore } from './extensionsStore'
 
 export type { Page }
 
@@ -34,3 +35,14 @@ export const useNavStore = create<NavState>((set, get) => ({
   openExtension: (extensionId) => get().navigate('models', { extension: extensionId }),
   clearParams: () => set({ params: null }),
 }))
+
+// An uninstalled page is closed, wherever the uninstall came from (Extensions
+// page, agent, folder removed on disk): the user must not be left on a blank page.
+useExtensionsStore.subscribe((state, previous) => {
+  if (state.pageExtensions === previous.pageExtensions) return
+  const available = new Set<Page>(state.pageExtensions.filter((ext) => !ext.corrupted).map((ext) => extensionPage(ext.id)))
+  const { currentPage, openedExtensionPages, navigate } = useNavStore.getState()
+  const opened = openedExtensionPages.filter((page) => available.has(page))
+  if (opened.length !== openedExtensionPages.length) useNavStore.setState({ openedExtensionPages: opened })
+  if (isExtensionPage(currentPage) && !available.has(currentPage)) navigate('models')
+})

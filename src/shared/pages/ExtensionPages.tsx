@@ -52,9 +52,9 @@ function ExtensionPageFrame({ ext, active }: { ext: PageExtension; active: boole
       ref={frameRef}
       title={ext.name}
       src={`modly-ext://${ext.id}/`}
-      // No popups, no top navigation. allow-same-origin keeps the page's own
-      // origin (not the app's); allow-modals is what lets `beforeunload` work.
-      sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock"
+      // No popups, no top navigation, no dialogs: an alert would freeze the app.
+      // allow-same-origin keeps the page's own origin (not the app's).
+      sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock"
       className={active ? 'flex-1 border-0' : 'hidden'}
     />
   )

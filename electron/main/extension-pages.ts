@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, relative, isAbsolute, sep } from 'nod
 import { assertSafeExtensionEntry, resolvePathWithinRoot } from './extension-path-guard'
 import { listWorkspaceAssetLibrary, normalizeWorkspaceAssetPath } from './artifact-registry-service'
 import type { AssetLibraryListResult } from '../../src/shared/types/assetLibrary'
+import { EXTENSION_PAGE_CLEAR_HTML, EXTENSION_PAGE_CLEAR_SCRIPT } from './extension-page-clear-script'
 import { EXTENSION_PAGE_HOST_SCRIPT } from './extension-page-host-script'
 
 // Page extensions (`"type": "page"`) add a page to the sidebar. Where a process
@@ -144,6 +145,9 @@ export async function respondToExtensionPageRequest(
     if (url.pathname === HOST_SCRIPT_PATH) {
       return pageResponse(200, EXTENSION_PAGE_HOST_SCRIPT, CONTENT_TYPES['.js'])
     }
+    // Served without the extension's folder: they run once it is uninstalled.
+    if (url.pathname === '/__modly/clear.html') return pageResponse(200, EXTENSION_PAGE_CLEAR_HTML, CONTENT_TYPES['.html'])
+    if (url.pathname === '/__modly/clear.js') return pageResponse(200, EXTENSION_PAGE_CLEAR_SCRIPT, CONTENT_TYPES['.js'])
 
     const extensionDir = findExtensionDir(extensionId)
     if (!extensionDir) return pageResponse(404, null)

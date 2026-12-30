@@ -4,6 +4,7 @@ import {
   PAGES, PAGE_GROUPS, PAGE_IDS, extensionPage, extensionSidebarPage, getPage, isExtensionPage, isPage, pagesByGroup, type PageDefinition,
 } from './pageRegistry'
 import { useNavStore } from '../stores/navStore'
+import { useExtensionsStore, type PageExtension } from '../stores/extensionsStore'
 
 const page = (id: string, group: PageDefinition['group']): PageDefinition => ({
   id, label: id, group, icon: [], load: async () => ({ default: () => null }), wrapperClass: '',
@@ -82,4 +83,27 @@ test('an extension page stays opened once visited', () => {
   nav.navigate('ext:sketch-editor')
   assert.equal(useNavStore.getState().currentPage, 'ext:sketch-editor')
   assert.deepEqual(useNavStore.getState().openedExtensionPages, ['ext:sketch-editor'])
+})
+
+test('uninstalling the page on screen closes it and shows the Extensions page', () => {
+  const ext = (id: string): PageExtension => ({ type: 'page', id, name: id, trusted: false, builtin: false, entry: 'index.html', nodes: [] })
+  const nav = useNavStore.getState()
+  useNavStore.setState({ openedExtensionPages: [] })
+  useExtensionsStore.setState({ pageExtensions: [ext('sketch-editor'), ext('viewer')] })
+  nav.navigate('ext:viewer')
+  nav.navigate('ext:sketch-editor')
+
+  // Reloading the list with the page still installed changes nothing.
+  useExtensionsStore.setState({ pageExtensions: [ext('sketch-editor'), ext('viewer')] })
+  assert.equal(useNavStore.getState().currentPage, 'ext:sketch-editor')
+
+  useExtensionsStore.setState({ pageExtensions: [ext('viewer')] })
+  assert.equal(useNavStore.getState().currentPage, 'models')
+  assert.deepEqual(useNavStore.getState().openedExtensionPages, ['ext:viewer'])
+
+  // Removing a page in the background leaves the user where they are.
+  nav.navigate('home')
+  useExtensionsStore.setState({ pageExtensions: [] })
+  assert.equal(useNavStore.getState().currentPage, 'home')
+  assert.deepEqual(useNavStore.getState().openedExtensionPages, [])
 })

@@ -11,7 +11,8 @@ import { reconcileInterruptedExtensionInstalls } from './extension-install-recov
 import { getSettings } from './settings-store'
 import { APP_HEADER, getAppSecret, isApiRequest, isAppNavigation } from './api-guard'
 import { handleThumbnailProtocol, THUMBNAIL_CUSTOM_SCHEME } from './asset-thumbnail-protocol'
-import { EXTENSION_PAGE_CUSTOM_SCHEME, handleExtensionPageProtocol } from './extension-pages-protocol'
+import { hasUnsavedExtensionPage } from './extension-page-unsaved'
+import { EXTENSION_PAGE_CUSTOM_SCHEME, handleExtensionPageProtocol, restrictPageNetwork, restrictPagePermissions } from './extension-pages-protocol'
 
 let mainWindow: BrowserWindow | null = null
 let pythonBridge: PythonBridge | null = null
@@ -35,12 +36,14 @@ function createWindow(): void {
     icon: join(__dirname, '../../resources/icons/icon.png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false
     }
   })
+
+  void restrictPageNetwork(mainWindow.webContents)
 
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
@@ -67,21 +70,32 @@ function createWindow(): void {
     }
   })
 
-  // An extension page with unsaved changes (a `beforeunload` handler) holds the
-  // window open; Electron does so silently, so the question is asked here.
-  mainWindow.webContents.on('will-prevent-unload', (event) => {
-    // The app is already quitting and its backend is stopped: staying would
-    // leave a dead window.
-    if (!pythonBridge || !mainWindow) { event.preventDefault(); return }
-    const choice = dialog.showMessageBoxSync(mainWindow, {
-      type:      'question',
-      message:   'An extension page has unsaved changes.',
-      detail:    'They will be lost if you leave now.',
-      buttons:   ['Leave', 'Stay'],
-      defaultId: 1,
-      cancelId:  1,
+  // Closing the window quits the app. Extension pages may not open dialogs, not
+  // even through `beforeunload`, so they are asked here about unsaved changes.
+  let leaving = false
+  let asking  = false
+  mainWindow.on('close', (event) => {
+    const window = mainWindow
+    // Once the backend is stopped the app is quitting: staying would leave a dead window.
+    if (leaving || !pythonBridge || !window) return
+    const { frames } = window.webContents.mainFrame
+    if (frames.length === 0) return
+    event.preventDefault()
+    if (asking) return
+    asking = true
+    void hasUnsavedExtensionPage(frames).then((unsaved) => {
+      asking = false
+      if (window.isDestroyed()) return
+      leaving = !unsaved || dialog.showMessageBoxSync(window, {
+        type:      'question',
+        message:   'An extension page has unsaved changes.',
+        detail:    'They will be lost if you leave now.',
+        buttons:   ['Leave', 'Stay'],
+        defaultId: 1,
+        cancelId:  1,
+      }) === 0
+      if (leaving) window.close()
     })
-    if (choice === 0) event.preventDefault()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -109,6 +123,11 @@ function createWindow(): void {
 }
 
 app.setName('Modly')
+// An extension page could send data out in the names it makes Chromium look up
+// (prefetch, WebRTC), which its CSP does not cover. Only the updater needs names.
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false')
+app.commandLine.appendSwitch('host-resolver-rules',
+  'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE github.com, EXCLUDE *.github.com, EXCLUDE *.githubusercontent.com')
 // One call for every scheme: a second call drops the privileges of the first.
 protocol.registerSchemesAsPrivileged([THUMBNAIL_CUSTOM_SCHEME, EXTENSION_PAGE_CUSTOM_SCHEME])
 
@@ -136,6 +155,7 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  restrictPagePermissions(session.defaultSession)
   handleThumbnailProtocol()
   handleExtensionPageProtocol((extensionId) => {
     const { extensionsDir } = getSettings(app.getPath('userData'))

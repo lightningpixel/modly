@@ -42,7 +42,7 @@ After an edit, use the **Sync** button in the extension's panel to reload the pa
 
 A page runs in an iframe with its own origin, `modly-ext://<id>/`. It has no access to Modly's interface, to `window.electron` or to the local API, and no network access. Everything it loads must ship in its folder, and inline scripts are blocked.
 
-Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Storage belongs to the extension and survives restarts.
+Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Storage belongs to the extension and survives restarts. It also survives an uninstall, unless the user ticks **Also delete the page's data**.
 
 To reach Modly, load the host script, which Modly serves itself:
 
@@ -78,6 +78,8 @@ await modly.library.save({           // { path }
 addEventListener('beforeunload', (event) => { if (dirty) event.preventDefault() })
 ```
 
+- Modly runs this handler without leaving the page, when the window closes and when an automatic update is ready: the first asks the user, the second waits. Keep the handler free of side effects.
+- `alert`, `confirm`, `prompt` and `print` do nothing: they would freeze Modly. Use a `<dialog>`.
 - Uninstalling, updating or syncing the extension reloads or removes the page without asking. Save drafts to IndexedDB.
 - While the page has the focus, it gets the keyboard, not Modly.
 
