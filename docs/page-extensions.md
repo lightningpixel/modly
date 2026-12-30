@@ -42,7 +42,7 @@ After an edit, use the **Sync** button in the extension's panel to reload the pa
 
 A page runs in an iframe with its own origin, `modly-ext://<id>/`. It has no access to Modly's interface, to `window.electron` or to the local API, and no network access. Everything it loads must ship in its folder, and inline scripts are blocked.
 
-Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Storage belongs to the extension and survives restarts. It also survives an uninstall, unless the user ticks **Also delete the page's data**.
+Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Audio and video are not supported for now. Storage belongs to the extension and survives restarts. It also survives an uninstall, unless the user ticks **Also delete the page's data**.
 
 To reach Modly, load the host script, which Modly serves itself:
 
