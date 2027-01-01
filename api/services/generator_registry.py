@@ -955,8 +955,9 @@ class GeneratorRegistry:
     # Status
     # ------------------------------------------------------------------ #
 
-    def _is_downloaded(self, model_id: str, gen: BaseGenerator) -> bool:
-        manifest = self._manifests[model_id]
+    def _is_downloaded(self, model_id: str, gen: BaseGenerator, manifest: Optional[dict] = None) -> bool:
+        if manifest is None:
+            manifest = self._manifests[model_id]
         private_ready = True
         if "model_sources" in manifest:
             private_ready = model_sources_are_downloaded(
@@ -993,7 +994,8 @@ class GeneratorRegistry:
                 "vram_gb":     manifest.get("vram_gb", gen.VRAM_GB),
                 "hf_repo":     manifest.get("hf_repo", ""),
                 "tags":        manifest.get("tags", []),
-                "downloaded":  self._is_downloaded(model_id, gen),
+                # The manifest in hand: a reload may have cleared the dict by now.
+                "downloaded":  self._is_downloaded(model_id, gen, manifest),
                 "loaded":      gen.is_loaded(),
                 "active":      model_id == active_id,
             })

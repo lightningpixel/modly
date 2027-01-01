@@ -49,6 +49,10 @@ function createWindow(): void {
     mainWindow?.show()
   })
 
+  // Requests and errors still arrive while the app quits: using a destroyed
+  // window throws, which crashed the app as it closed.
+  mainWindow.on('closed', () => { mainWindow = null })
+
   // Keep the renderer's maximize/restore icon in sync — covers the toolbar
   // button, double-clicking the title bar, and OS window-snap gestures.
   mainWindow.on('maximize',   () => mainWindow?.webContents.send('window:maximizeChanged', true))

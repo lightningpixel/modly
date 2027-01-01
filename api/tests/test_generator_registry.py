@@ -892,6 +892,21 @@ class GeneratorRegistryLockTests(unittest.TestCase):
         self.assertEqual(results["params"], [{"id": "steps"}])
         self.assertFalse(results["model"]["loaded"])
 
+    def test_listing_survives_a_reload_that_clears_the_registry_midway(self):
+        registry = GeneratorRegistry()
+
+        class ClearedMidway(_StatusOnlyGenerator):
+            @property
+            def DISPLAY_NAME(self):
+                registry._generators.clear()
+                registry._manifests.clear()
+                return "Demo"
+
+        registry._generators["demo/generate"] = ClearedMidway()
+        registry._manifests["demo/generate"] = {"name": "Demo"}
+
+        self.assertEqual([m["id"] for m in registry.all_status()], ["demo/generate"])
+
 
 class _FakeGenerator:
     def __init__(self) -> None:
