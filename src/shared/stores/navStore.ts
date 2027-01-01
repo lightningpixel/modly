@@ -21,7 +21,7 @@ interface NavState {
   currentPage: Page
   /** Target of the last navigate() call; the page reads it, then clears it. */
   params: PageParams | null
-  /** Extension pages opened since launch: they stay mounted once left. */
+  /** Extension pages opened since launch: they stay mounted once left, unless they opt out. */
   openedExtensionPages: readonly Page[]
   /** By extension id: files waiting for their page to load and listen. */
   pageFiles: Readonly<Record<string, PageFile>>
@@ -35,18 +35,24 @@ interface NavState {
   clearParams: () => void
 }
 
+/** Whether a page asked, in its manifest, to be unloaded once left. */
+function unloadsWhenLeft(page: Page): boolean {
+  return useExtensionsStore.getState().pageExtensions.some((ext) => extensionPage(ext.id) === page && ext.keepAlive === false)
+}
+
 export const useNavStore = create<NavState>((set, get) => ({
   currentPage: readStartPage(),
   params: null,
   openedExtensionPages: [],
   pageFiles: {},
-  navigate: (page, params) => set((state) => ({
-    currentPage: page,
-    params: params ?? null,
-    openedExtensionPages: isExtensionPage(page) && !state.openedExtensionPages.includes(page)
-      ? [...state.openedExtensionPages, page]
-      : state.openedExtensionPages,
-  })),
+  navigate: (page, params) => set((state) => {
+    const kept = state.openedExtensionPages.filter((opened) => opened === page || !unloadsWhenLeft(opened))
+    return {
+      currentPage: page,
+      params: params ?? null,
+      openedExtensionPages: isExtensionPage(page) && !kept.includes(page) ? [...kept, page] : kept,
+    }
+  }),
   openInPage: (extensionId, file) => {
     set((state) => ({ pageFiles: { ...state.pageFiles, [extensionId]: file } }))
     get().navigate(extensionPage(extensionId))

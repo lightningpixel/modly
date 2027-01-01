@@ -19,6 +19,7 @@ export interface InstallManifest {
   entry?: string
   icon?: string
   opens?: string[]
+  keepAlive?: boolean
   generator_class?: string
   model_sources?: unknown
   params_schema?: unknown

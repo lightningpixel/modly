@@ -44,6 +44,8 @@ test('a page manifest needs a URL-safe id, an .html entry, path-only icon data a
   for (const opens of ['glb', ['.glb'], ['GLB'], [''], [1], {}]) {
     assert.throws(() => validatePageManifest({ ...MANIFEST, opens }), /"opens"/, JSON.stringify(opens))
   }
+  assert.equal(validatePageManifest({ ...MANIFEST, keepAlive: false }), 'ui/index.html')
+  assert.throws(() => validatePageManifest({ ...MANIFEST, keepAlive: 'no' }), /"keepAlive"/)
   assert.throws(() => validatePageManifest({ ...MANIFEST, nodes: [{ id: 'x' }] }), /cannot declare nodes/)
 })
 

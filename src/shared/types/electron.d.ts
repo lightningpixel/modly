@@ -123,6 +123,8 @@ export interface PageExtension {
   icon?:        string
   /** File extensions the page can be opened on, without the dot */
   opens?:       string[]
+  /** False: the page is unloaded when the user leaves it. Loaded until Modly closes otherwise */
+  keepAlive?:   boolean
   /** Always empty: a page has no workflow nodes */
   nodes:        ExtensionNode[]
   /** Folder exists but is not a loadable extension — see manifestError */

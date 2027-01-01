@@ -34,6 +34,7 @@ export interface PageManifest {
   entry?: unknown
   icon?: unknown
   opens?: unknown
+  keepAlive?: unknown
   nodes?: unknown
 }
 
@@ -60,6 +61,9 @@ export function validatePageManifest(manifest: PageManifest): string {
   if (manifest.opens !== undefined && !(Array.isArray(manifest.opens)
     && manifest.opens.every((type) => typeof type === 'string' && OPENS_PATTERN.test(type)))) {
     throw new Error('manifest.json: "opens" must list file extensions in lowercase, without the dot, like ["glb"]')
+  }
+  if (manifest.keepAlive !== undefined && typeof manifest.keepAlive !== 'boolean') {
+    throw new Error('manifest.json: "keepAlive" must be true or false')
   }
   if (Array.isArray(manifest.nodes) && manifest.nodes.length > 0) {
     throw new Error('manifest.json: a page extension cannot declare nodes; ship them as a model or process extension')

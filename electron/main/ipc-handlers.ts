@@ -1283,6 +1283,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     entry?: string
     icon?:  string   // page extensions: path data of the sidebar icon
     opens?: string[] // page extensions: file types offered in "Open in"
+    keepAlive?: boolean // page extensions: false unloads the page when the user leaves it
     model_sources?: unknown
     weight_groups?: unknown
     // Optional top-level fallbacks — applied to each node if not set on the node
@@ -1321,7 +1322,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     }
 
     if (parsed.type === 'page') {
-      return { ...common, type: 'page' as const, entry: validatePageManifest(parsed), icon: parsed.icon, opens: parsed.opens, nodes: [] }
+      return { ...common, type: 'page' as const, entry: validatePageManifest(parsed), icon: parsed.icon, opens: parsed.opens, keepAlive: parsed.keepAlive, nodes: [] }
     }
 
     if (parsed.model_sources !== undefined) {

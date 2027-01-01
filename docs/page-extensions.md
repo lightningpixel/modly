@@ -34,6 +34,7 @@ my-page/
 | `entry` | An `.html` file, `index.html` by default. Its folder is the root of the page: files outside it are never served. |
 | `icon` | Optional. The `d` attribute of one 24×24 stroked SVG path. |
 | `opens` | Optional. The file types the page opens, in lowercase and without the dot. See [Opening a file](#opening-a-file). |
+| `keepAlive` | Optional, `true` by default. `false` unloads the page each time the user leaves it. See [Lifecycle](#lifecycle). |
 | `nodes` | Not allowed. Ship nodes as a separate `model` or `process` extension. |
 
 Install it like any extension: **Extensions › Link local folder** while you work on it, **Install from GitHub** for users. Modly runs no build and no `npm install` for a page, so commit the built files.
@@ -99,6 +100,7 @@ modly.onVisibilityChange((visible) => {        // also called when Modly is mini
 })
 ```
 
+- A heavy page, with a large scene or a simulation, can set `"keepAlive": false` in its manifest. Leaving it then unloads it, which stops its workers and sound and frees its memory a few seconds later. It starts again when the user comes back. Save the work as it changes: nothing asks the page before it is unloaded. Minimizing Modly does not unload it.
 - To warn about unsaved changes when Modly closes, use `beforeunload`:
 
 ```js
