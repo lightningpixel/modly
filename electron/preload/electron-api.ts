@@ -336,6 +336,10 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
         ipcRenderer.invoke('extensions:savePageAsset', request) as Promise<{ success: true; workspacePath: string } | { success: false; error: string }>,
       pageProject: (extensionId: string, request: PageProjectRequest): Promise<PageProjectResult> =>
         ipcRenderer.invoke('extensions:pageProject', extensionId, request) as Promise<PageProjectResult>,
+      onPageStopped: (cb: (stopped: { extensionId: string; reason: 'refused' | 'not-answered' | 'disk-full' }) => void) => {
+        ipcRenderer.on('extensions:pageStopped', (_event, stopped) => cb(stopped as Parameters<typeof cb>[0]))
+      },
+      offPageStopped: () => ipcRenderer.removeAllListeners('extensions:pageStopped'),
 
       onInstallProgress: (cb: (data: {
         step: 'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'

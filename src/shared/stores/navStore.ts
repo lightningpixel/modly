@@ -30,6 +30,8 @@ interface NavState {
   openInPage: (extensionId: string, file: PageFile) => void
   /** Removes and returns the file waiting for a page. */
   takePageFile: (extensionId: string) => PageFile | null
+  /** Unloads an extension page; the user lands on its card if it was on screen. */
+  closeExtensionPage: (extensionId: string) => void
   /** Opens the Extensions page on one extension. */
   openExtension: (extensionId: string) => void
   clearParams: () => void
@@ -62,6 +64,11 @@ export const useNavStore = create<NavState>((set, get) => ({
     if (!file) return null
     set({ pageFiles })
     return file
+  },
+  closeExtensionPage: (extensionId) => {
+    const page = extensionPage(extensionId)
+    if (get().currentPage === page) get().openExtension(extensionId)
+    set((state) => ({ openedExtensionPages: state.openedExtensionPages.filter((opened) => opened !== page) }))
   },
   openExtension: (extensionId) => get().navigate('models', { extension: extensionId }),
   clearParams: () => set({ params: null }),

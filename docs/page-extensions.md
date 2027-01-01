@@ -97,6 +97,14 @@ await modly.projects.delete('Castle')             // to the system's trash
 - Projects are in `Projects/<extension id>/` of the workspace. The Library does not show them, and a page only sees its own. They stay when the extension is uninstalled.
 - A project holds 2000 files and 512 MB at most, in the formats of `library.save`. Paths use `/`, and names take letters, digits, spaces and `. _ - ( )`.
 
+## Disk space
+
+A page can use 5 GB: its browser storage, its projects and its files in `Exports/` count together. Past that, Modly asks the user, and each yes adds 5 GB.
+
+- A save waits for the answer, and fails if the user says no. Modly does not ask again until it restarts.
+- A page that goes over with its browser storage is closed on a no, or if it stores 1 GB more before the user answers.
+- Pages leave 5 GB free on the disk. Below that, a page can still write 100 MB, to save ongoing work.
+
 ## Opening a file
 
 A page that lists file types in `opens` gets an **Open in …** button on those files, in the Library and in the Export menu of Generate's viewer. Modly then shows the page and hands it the file:

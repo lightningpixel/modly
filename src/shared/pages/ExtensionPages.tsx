@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAppStore } from '@shared/stores/appStore'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
 import type { PageExtension } from '@shared/types/electron.d'
@@ -10,6 +11,24 @@ const HOST: PageBridgeHost = {
   read: (path) => window.electron.extensions.readPageAsset(path),
   save: (request) => window.electron.extensions.savePageAsset(request),
   project: (extensionId, request) => window.electron.extensions.pageProject(extensionId, request),
+}
+
+const STOPPED = {
+  'refused':      'was closed: it uses more disk space than you allowed.',
+  'not-answered': 'was closed: it kept filling the disk before you answered.',
+  'disk-full':    'was closed: less than 5 GB is left on the disk.',
+}
+
+/** Closes the pages that use too much disk space. */
+function useStoppedPages(): void {
+  useEffect(() => {
+    window.electron.extensions.onPageStopped(({ extensionId, reason }) => {
+      const name = useExtensionsStore.getState().pageExtensions.find((ext) => ext.id === extensionId)?.name ?? extensionId
+      useNavStore.getState().closeExtensionPage(extensionId)
+      useAppStore.getState().showToast(`${name} ${STOPPED[reason]}`, 10_000)
+    })
+    return () => window.electron.extensions.offPageStopped()
+  }, [])
 }
 
 /** False while the window is minimized or hidden. */
@@ -105,6 +124,7 @@ export default function ExtensionPages(): JSX.Element {
   const extensions  = useExtensionsStore((s) => s.pageExtensions)
   const revisions   = useExtensionsStore((s) => s.pageRevisions)
   const windowVisible = useWindowVisible()
+  useStoppedPages()
 
   return (
     <>

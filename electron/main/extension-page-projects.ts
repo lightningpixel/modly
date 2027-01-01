@@ -224,6 +224,14 @@ async function run(root: string, request: PageProjectRequest, trash: (path: stri
   }
 }
 
+/** What a call would write, before any check. */
+export function projectBytes(request: PageProjectRequest): number {
+  const size = (bytes: unknown): number => (bytes instanceof Uint8Array ? bytes.byteLength : 0)
+  if (request.action === 'write') return size(request.bytes)
+  if (request.action !== 'save' || !Array.isArray(request.files)) return 0
+  return request.files.reduce((total: number, file) => total + size(file?.bytes), 0)
+}
+
 // One call at a time per extension: two saves must not swap folders together.
 const queues = new Map<string, Promise<unknown>>()
 

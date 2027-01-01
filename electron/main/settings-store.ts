@@ -16,6 +16,8 @@ export interface AppSettings {
    * (Settings → Application → Network); the installer's privacy notice lists it.
    */
   autoUpdateCheck?: boolean
+  /** Bytes an extension page may use, by extension id, once the user allowed more than the default. */
+  pageDiskLimits?: Record<string, number>
 }
 
 function settingsPath(userData: string): string {

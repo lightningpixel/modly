@@ -101,9 +101,10 @@ import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-se
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
-import { handlePageProject } from './extension-page-projects'
+import { watchPageDiskUse } from './extension-page-disk-watch'
+import { handlePageProject, projectBytes } from './extension-page-projects'
 import type { PageProjectRequest } from '../../src/shared/types/pageProjects'
-import { listPageAssets, readPageAsset, savePageAsset, validatePageManifest, type PageAssetSaveRequest } from './extension-pages'
+import { failure, listPageAssets, readPageAsset, savePageAsset, validatePageManifest, type PageAssetSaveRequest } from './extension-pages'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
 import { ModelWeightOperations } from './model-weight-operations'
 import { readLocalFileBase64 } from './bounded-file-reader'
@@ -2003,6 +2004,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
             : `Could not uninstall the extension during ${removed.stage}: ${String(removed.error)}`,
         }
       }
+      pageDisk.forget(extensionId)
       // Hot-reload Python so it stops using the deleted model extension
       try {
         await axios.post(`${apiBaseUrl()}/extensions/reload`, {}, { timeout: 10_000 })
@@ -2245,14 +2247,30 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
   })
 
   // Library access for extension pages (see extension-pages.ts)
+  const pageDisk = watchPageDiskUse(getWindow)
   ipcMain.handle('extensions:listPageAssets', () =>
     listPageAssets(getSettings(app.getPath('userData')).workspaceDir))
   ipcMain.handle('extensions:readPageAsset', (_, workspacePath: unknown) =>
     readPageAsset(getSettings(app.getPath('userData')).workspaceDir, workspacePath))
-  ipcMain.handle('extensions:savePageAsset', (_, request: PageAssetSaveRequest) =>
-    savePageAsset(getSettings(app.getPath('userData')).workspaceDir, request))
-  ipcMain.handle('extensions:pageProject', (_, extensionId: unknown, request: PageProjectRequest) =>
-    handlePageProject(getSettings(app.getPath('userData')).workspaceDir, extensionId, request, (path) => shell.trashItem(path)))
+  ipcMain.handle('extensions:savePageAsset', async (_, request: PageAssetSaveRequest) => {
+    try {
+      await pageDisk.allowSave(request.extensionId, request.bytes.byteLength)
+    } catch (error) {
+      return failure(error)
+    }
+    return savePageAsset(getSettings(app.getPath('userData')).workspaceDir, request)
+  })
+  ipcMain.handle('extensions:pageProject', async (_, extensionId: string, request: PageProjectRequest) => {
+    try {
+      const bytes = projectBytes(request)
+      if (bytes > 0) await pageDisk.allowSave(extensionId, bytes)
+    } catch (error) {
+      return failure(error)
+    }
+    const done = await handlePageProject(getSettings(app.getPath('userData')).workspaceDir, extensionId, request, (path) => shell.trashItem(path))
+    if (request.action === 'delete') pageDisk.recount(extensionId)
+    return done
+  })
 
   // Run a process extension in an isolated worker thread
   ipcMain.handle('extensions:runProcess', async (_, extensionId: string, input: { filePath?: string; text?: string; texts?: (string | undefined)[]; nodeId?: string }, params: Record<string, unknown>) => {
