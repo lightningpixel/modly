@@ -8,6 +8,7 @@ import type {
   AssetThumbnailSaveResult,
   AssetThumbnailStatusResult,
 } from '../../src/shared/types/assetLibrary'
+import type { PageProjectRequest, PageProjectResult } from '../../src/shared/types/pageProjects'
 import type {
   Conversation as AgentConversation,
   ConversationSummary as AgentConversationSummary,
@@ -333,6 +334,8 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
         ipcRenderer.invoke('extensions:readPageAsset', workspacePath) as Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>,
       savePageAsset: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite?: boolean }): Promise<{ success: true; workspacePath: string } | { success: false; error: string }> =>
         ipcRenderer.invoke('extensions:savePageAsset', request) as Promise<{ success: true; workspacePath: string } | { success: false; error: string }>,
+      pageProject: (extensionId: string, request: PageProjectRequest): Promise<PageProjectResult> =>
+        ipcRenderer.invoke('extensions:pageProject', extensionId, request) as Promise<PageProjectResult>,
 
       onInstallProgress: (cb: (data: {
         step: 'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'

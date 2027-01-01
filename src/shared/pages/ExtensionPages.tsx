@@ -9,6 +9,7 @@ const HOST: PageBridgeHost = {
   list: () => window.electron.extensions.listPageAssets(),
   read: (path) => window.electron.extensions.readPageAsset(path),
   save: (request) => window.electron.extensions.savePageAsset(request),
+  project: (extensionId, request) => window.electron.extensions.pageProject(extensionId, request),
 }
 
 /** False while the window is minimized or hidden. */

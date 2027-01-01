@@ -101,6 +101,8 @@ import { registerWorkspaceAssetLibraryIpcHandlers } from './artifact-registry-se
 import { getThumbnailsDir } from './asset-thumbnail-protocol'
 import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thumbnail-cache'
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
+import { handlePageProject } from './extension-page-projects'
+import type { PageProjectRequest } from '../../src/shared/types/pageProjects'
 import { listPageAssets, readPageAsset, savePageAsset, validatePageManifest, type PageAssetSaveRequest } from './extension-pages'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
 import { ModelWeightOperations } from './model-weight-operations'
@@ -2249,6 +2251,8 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
     readPageAsset(getSettings(app.getPath('userData')).workspaceDir, workspacePath))
   ipcMain.handle('extensions:savePageAsset', (_, request: PageAssetSaveRequest) =>
     savePageAsset(getSettings(app.getPath('userData')).workspaceDir, request))
+  ipcMain.handle('extensions:pageProject', (_, extensionId: unknown, request: PageProjectRequest) =>
+    handlePageProject(getSettings(app.getPath('userData')).workspaceDir, extensionId, request, (path) => shell.trashItem(path)))
 
   // Run a process extension in an isolated worker thread
   ipcMain.handle('extensions:runProcess', async (_, extensionId: string, input: { filePath?: string; text?: string; texts?: (string | undefined)[]; nodeId?: string }, params: Record<string, unknown>) => {

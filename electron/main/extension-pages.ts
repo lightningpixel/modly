@@ -130,7 +130,7 @@ function pageResponse(status: number, body: ExtensionPageResponse['body'], conte
   }
 }
 
-function isInside(root: string, target: string): boolean {
+export function isInside(root: string, target: string): boolean {
   const back = relative(root, target)
   return back !== '' && back !== '..' && !back.startsWith(`..${sep}`) && !isAbsolute(back)
 }
@@ -181,11 +181,11 @@ export async function respondToExtensionPageRequest(
 
 export const MAX_PAGE_ASSET_BYTES = 512 * 1024 * 1024
 /** What a page may write: assets and data, nothing the OS would run. */
-const SAVABLE_EXTENSIONS = new Set([
+export const SAVABLE_EXTENSIONS = new Set([
   'glb', 'obj', 'stl', 'ply', 'splat', 'vox', 'bvh', 'npz', 'json', 'txt', 'png', 'jpg', 'jpeg', 'webp',
 ])
 const ASSET_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,118}[\p{L}\p{N}]$/u
-const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i
+export const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i
 
 export type PageAssetReadResult = { success: true, bytes: Uint8Array } | { success: false, error: string }
 export type PageAssetSaveResult = { success: true, workspacePath: string } | { success: false, error: string }
@@ -198,14 +198,27 @@ export interface PageAssetSaveRequest {
   overwrite?: boolean
 }
 
-const failure = (error: unknown): { success: false, error: string } => ({
-  success: false,
-  error: error instanceof Error ? error.message : String(error),
-})
+/** The error a page gets. The system's own messages hold full disk paths, so a page never sees them. */
+export function failure(error: unknown): { success: false, error: string } {
+  const { code, syscall } = (error ?? {}) as NodeJS.ErrnoException
+  if (!syscall) return { success: false, error: error instanceof Error ? error.message : String(error) }
+  console.warn('[Extension page]', error)
+  if (code === 'ENOSPC') return { success: false, error: 'The disk is full' }
+  if (isLocked(error)) return { success: false, error: 'A file is in use by another program: try again' }
+  return { success: false, error: `The file system refused this (${code})` }
+}
+
+/** Windows refuses to move or remove what an antivirus, the indexer or another program reads. */
+export function isLocked(error: unknown): boolean {
+  return ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '')
+}
 
 /** The Library's assets, plus the files it has no type for: a page can have its own formats. */
 export async function listPageAssets(workspaceDir: string): Promise<AssetLibraryListResult> {
-  return listWorkspaceAssetLibrary({ workspaceDir, includeUnsupported: true })
+  const listed = await listWorkspaceAssetLibrary({ workspaceDir, includeUnsupported: true })
+  if (listed.success) return listed
+  console.warn('[Extension page]', listed.error.message)
+  return { success: false, error: { ...listed.error, message: 'The Library could not be read' } }
 }
 
 /** The bytes of a Library asset (a path under Workflows/ or Exports/). */

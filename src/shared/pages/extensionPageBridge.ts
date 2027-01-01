@@ -1,4 +1,5 @@
 import type { AssetLibraryListResult } from '../types/assetLibrary'
+import type { PageProjectRequest, PageProjectResult } from '../types/pageProjects'
 
 // The app's side of `window.modly`: answers the calls an extension page makes.
 // The page is untrusted input, so each call is checked here, and again in main
@@ -21,11 +22,31 @@ export interface PageBridgeHost {
   read: (path: string) => Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>
   save: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite: boolean }) =>
     Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
+  project: (extensionId: string, request: PageProjectRequest) => Promise<PageProjectResult>
 }
 
 export type PageReply = { id: number } & ({ result: unknown } | { error: string })
 
+/** The project call behind a method name; null for any other method. */
+function projectRequest(method: unknown, { name, path, bytes, files }: Record<string, unknown>): PageProjectRequest | null {
+  switch (method) {
+    case 'projects.list':   return { action: 'list' }
+    case 'projects.files':  return { action: 'files', name }
+    case 'projects.read':   return { action: 'read', name, path }
+    case 'projects.save':   return { action: 'save', name, files }
+    case 'projects.write':  return { action: 'write', name, path, bytes }
+    case 'projects.delete': return { action: 'delete', name }
+    default:                return null
+  }
+}
+
 async function run(extensionId: string, method: unknown, params: Record<string, unknown>, host: PageBridgeHost): Promise<unknown> {
+  const project = projectRequest(method, params)
+  if (project) {
+    const done = await host.project(extensionId, project)
+    if (!done.success) throw new Error(done.error)
+    return done.result
+  }
   switch (method) {
     case 'library.list': {
       const listed = await host.list()

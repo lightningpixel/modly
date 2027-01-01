@@ -72,6 +72,31 @@ await modly.library.save({           // { path }
 
 `window.modly` is missing in a plain browser. Fall back to file inputs and downloads there, and you can develop the page without Modly.
 
+## Projects
+
+A project is a folder of files that keeps its structure. Use it for work made of several files; use `library.save` for a finished asset the user should find in the Library.
+
+```js
+await modly.projects.save({          // creates the project, or replaces all of it
+  name: 'Castle',
+  files: [
+    { path: 'scene.json', bytes: JSON.stringify(scene) },
+    { path: 'assets/tree.glb', bytes: glb },
+  ],
+})
+await modly.projects.write('Castle', 'scene.json', JSON.stringify(scene))  // one file
+
+await modly.projects.list()                       // [{ name, updatedAt }], last changed first
+await modly.projects.files('Castle')              // [{ path, size }]
+await modly.projects.read('Castle', 'scene.json') // Uint8Array
+await modly.projects.delete('Castle')             // to the system's trash
+```
+
+- `write` leaves the other files alone: use it to save the work as it changes. It creates the project if needed.
+- A `save` or `write` that fails leaves the previous version in place.
+- Projects are in `Projects/<extension id>/` of the workspace. The Library does not show them, and a page only sees its own. They stay when the extension is uninstalled.
+- A project holds 2000 files and 512 MB at most, in the formats of `library.save`. Paths use `/`, and names take letters, digits, spaces and `. _ - ( )`.
+
 ## Opening a file
 
 A page that lists file types in `opens` gets an **Open in …** button on those files, in the Library and in the Export menu of Generate's viewer. Modly then shows the page and hands it the file:

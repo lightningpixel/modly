@@ -59,7 +59,7 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
     if (data instanceof ArrayBuffer) return new Uint8Array(data)
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     if (typeof data === 'string') return new TextEncoder().encode(data)
-    throw new TypeError('modly.library.save: bytes must be a Blob, a buffer or a string')
+    throw new TypeError('modly: bytes must be a Blob, a buffer or a string')
   }
 
   function addListener(listeners, listener, name) {
@@ -81,6 +81,17 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
       read: (path) => call('library.read', { path }),
       save: async ({ name, bytes, overwrite = false }) =>
         call('library.save', { name, bytes: await toBytes(bytes), overwrite }),
+    }),
+    projects: Object.freeze({
+      list: () => call('projects.list'),
+      files: (name) => call('projects.files', { name }),
+      read: (name, path) => call('projects.read', { name, path }),
+      save: async ({ name, files }) => call('projects.save', {
+        name,
+        files: await Promise.all([...files].map(async ({ path, bytes }) => ({ path, bytes: await toBytes(bytes) }))),
+      }),
+      write: async (name, path, bytes) => call('projects.write', { name, path, bytes: await toBytes(bytes) }),
+      delete: (name) => call('projects.delete', { name }),
     }),
   })
   window.parent.postMessage({ type: 'modly:hello' }, '*')

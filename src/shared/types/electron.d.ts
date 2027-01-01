@@ -11,6 +11,7 @@ import type {
   AssetThumbnailSaveResult,
   AssetThumbnailStatusResult,
 } from './assetLibrary'
+import type { PageProjectRequest, PageProjectResult } from './pageProjects'
 import type { Conversation, ConversationSummary } from '../utils/agentConversations'
 
 // ─── Extension types ──────────────────────────────────────────────────────────
@@ -417,6 +418,7 @@ declare global {
         listPageAssets: () => Promise<AssetLibraryListResult>
         readPageAsset: (workspacePath: string) => Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>
         savePageAsset: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite?: boolean }) => Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
+        pageProject: (extensionId: string, request: PageProjectRequest) => Promise<PageProjectResult>
         onInstallProgress: (cb: (data: {
           step:          'downloading' | 'extracting' | 'validating' | 'setting_up' | 'done' | 'error'
           percent?:      number
