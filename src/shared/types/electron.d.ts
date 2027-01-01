@@ -121,6 +121,8 @@ export interface PageExtension {
   entry:        string
   /** Path data of a 24x24 stroked SVG icon */
   icon?:        string
+  /** File extensions the page can be opened on, without the dot */
+  opens?:       string[]
   /** Always empty: a page has no workflow nodes */
   nodes:        ExtensionNode[]
   /** Folder exists but is not a loadable extension — see manifestError */
@@ -213,6 +215,9 @@ declare global {
         isMaximized:       () => Promise<boolean>
         onMaximizeChange:  (cb: (isMaximized: boolean) => void) => void
         offMaximizeChange: () => void
+        /** False when the window is minimized or hidden */
+        onVisibleChange:   (cb: (visible: boolean) => void) => void
+        offVisibleChange:  () => void
       }
       notifications: {
         show: (title: string, body: string) => Promise<{ success: boolean; error?: string }>

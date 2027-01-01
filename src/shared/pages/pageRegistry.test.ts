@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PAGES, PAGE_GROUPS, PAGE_IDS, extensionPage, extensionSidebarPage, getPage, isExtensionPage, isPage, pagesByGroup, type PageDefinition,
+  PAGES, PAGE_GROUPS, PAGE_IDS, extensionPage, extensionSidebarPage, getPage, isExtensionPage, isPage, pagesByGroup, pagesOpening, type PageDefinition,
 } from './pageRegistry'
 import { useNavStore } from '../stores/navStore'
 import { useExtensionsStore, type PageExtension } from '../stores/extensionsStore'
@@ -106,4 +106,32 @@ test('uninstalling the page on screen closes it and shows the Extensions page', 
   useExtensionsStore.setState({ pageExtensions: [] })
   assert.equal(useNavStore.getState().currentPage, 'home')
   assert.deepEqual(useNavStore.getState().openedExtensionPages, [])
+})
+
+test('a file is offered to the pages that declare its type', () => {
+  const pages = [{ id: 'a', opens: ['glb', 'vox'] }, { id: 'b' }, { id: 'c', opens: ['glb'], corrupted: true }]
+  const ids = (name: string) => pagesOpening(pages, name).map((p) => p.id)
+  assert.deepEqual(ids('Exports/House.GLB'), ['a'])
+  assert.deepEqual(ids('Exports/house.stl'), [])
+  assert.deepEqual(ids('Exports/v1.glb/readme'), [])
+})
+
+test('a file waits for its page, is taken once, and goes away with the page', () => {
+  const ext = (id: string) => ({ type: 'page', id, name: id, trusted: false, builtin: false, entry: 'index.html', nodes: [] }) as PageExtension
+  const file = (name: string) => ({ name, path: null, bytes: new Uint8Array([1]) })
+  const nav = () => useNavStore.getState()
+  useExtensionsStore.setState({ pageExtensions: [ext('one'), ext('two')] })
+
+  nav().openInPage('one', file('old.glb'))
+  nav().openInPage('one', file('new.glb'))
+  assert.equal(nav().currentPage, 'ext:one')
+  assert.ok(nav().openedExtensionPages.includes('ext:one'))
+  assert.equal(nav().takePageFile('two'), null)
+  assert.equal(nav().takePageFile('one')?.name, 'new.glb')
+  assert.equal(nav().takePageFile('one'), null)
+
+  nav().openInPage('two', file('x.glb'))
+  useExtensionsStore.setState({ pageExtensions: [ext('one')] })
+  assert.deepEqual(nav().pageFiles, {})
+  useExtensionsStore.setState({ pageExtensions: [] })
 })

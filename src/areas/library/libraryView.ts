@@ -1,10 +1,12 @@
 import type { AssetCapability, AssetLibrarySourceScope } from '../../shared/types/assetLibrary'
-import type { ProjectedAssetLibraryEntry } from '../generate/assetLibraryProjection'
+import { pagesOpening } from '../../shared/pages/pageRegistry'
+import { filterAssetLibraryEntries, type ProjectedAssetLibraryEntry } from '../generate/assetLibraryProjection'
 import {
   ASSET_LIBRARY_CAPABILITY_SECTIONS,
   ASSET_LIBRARY_SOURCE_SCOPE_SECTIONS,
   filterAssetLibraryScopeGroups,
   filterVisibleAssetLibraryEntries,
+  isAssetLibraryEntryOpenable,
   sortAssetLibraryEntries,
   type AssetLibrarySortMode,
 } from '../generate/assetLibraryUi'
@@ -16,6 +18,37 @@ import {
 export type LibraryCapabilityFilter = AssetCapability | 'all'
 export type LibraryScopeFilter = AssetLibrarySourceScope | 'all'
 export type LibraryViewMode = 'grid' | 'list'
+
+/** A page extension, as far as the Library is concerned. */
+export interface OpeningPage {
+  id: string
+  name: string
+  opens?: string[]
+  corrupted?: boolean
+}
+
+export interface LibraryEntry extends ProjectedAssetLibraryEntry {
+  /** The page a file opens in by default, when Generate cannot open it. */
+  opensIn?: { id: string, name: string }
+}
+
+/** Marks the files that only an extension page opens. */
+export function withOpeningPages(entries: ProjectedAssetLibraryEntry[], pages: readonly OpeningPage[]): LibraryEntry[] {
+  return entries.map((entry) => {
+    const inGenerate: boolean = isAssetLibraryEntryOpenable(entry)
+    if (inGenerate || entry.state === 'unsafe') return entry
+    const [page] = pagesOpening(pages, entry.workspacePath)
+    return page ? { ...entry, opensIn: { id: page.id, name: page.name } } : entry
+  })
+}
+
+/** Files the Library has no type for: hidden, unless an installed page opens them. */
+function untypedEntries(entries: LibraryEntry[]): LibraryEntry[] {
+  const untyped = entries.filter((entry) => entry.state === 'unsupported' && entry.opensIn)
+  // The visibility rule also hides the internal folders, which still applies.
+  const visible = new Set(filterVisibleAssetLibraryEntries(untyped.map((entry) => ({ ...entry, state: 'ready' }))).map((entry) => entry.id))
+  return untyped.filter((entry) => visible.has(entry.id))
+}
 
 export interface LibraryQuery {
   search: string
@@ -39,19 +72,22 @@ export function capabilityLabel(capability: AssetCapability | undefined): string
 }
 
 /** The entries to show, filtered and sorted. Type sort keeps the picker's scope → capability order. */
-export function selectLibraryEntries(entries: ProjectedAssetLibraryEntry[], query: LibraryQuery): ProjectedAssetLibraryEntry[] {
+export function selectLibraryEntries(entries: LibraryEntry[], query: LibraryQuery): LibraryEntry[] {
   const inFilters = entries.filter((entry) => (
     (query.scope === 'all' || entry.sourceScope === query.scope)
     && (query.capability === 'all' || entry.capability === query.capability)
   ))
-  const matches = filterAssetLibraryScopeGroups(inFilters, query.search, query.sort)
-    .flatMap((scopeGroup) => scopeGroup.entryGroups.flatMap((group) => group.entries))
+  const matches: LibraryEntry[] = [
+    ...filterAssetLibraryScopeGroups(inFilters, query.search, query.sort)
+      .flatMap((scopeGroup) => scopeGroup.entryGroups.flatMap((group) => group.entries)),
+    ...sortAssetLibraryEntries(filterAssetLibraryEntries(untypedEntries(inFilters), query.search), 'name'),
+  ]
   return query.sort === 'type' ? matches : sortAssetLibraryEntries(matches, query.sort)
 }
 
 /** Scope filter options with the number of visible entries in each (ignoring the other filters). */
-export function libraryScopeOptions(entries: ProjectedAssetLibraryEntry[]): LibraryFilterOption<LibraryScopeFilter>[] {
-  const visible = visibleWithCapability(entries)
+export function libraryScopeOptions(entries: LibraryEntry[]): LibraryFilterOption<LibraryScopeFilter>[] {
+  const visible = visibleEntries(entries)
   return [
     { value: 'all', label: 'All', count: visible.length },
     ...ASSET_LIBRARY_SOURCE_SCOPE_SECTIONS.map((section) => ({
@@ -63,8 +99,8 @@ export function libraryScopeOptions(entries: ProjectedAssetLibraryEntry[]): Libr
 }
 
 /** Capability filter options: "All", then each capability present in the library. */
-export function libraryCapabilityOptions(entries: ProjectedAssetLibraryEntry[]): LibraryFilterOption<LibraryCapabilityFilter>[] {
-  const visible = visibleWithCapability(entries)
+export function libraryCapabilityOptions(entries: LibraryEntry[]): LibraryFilterOption<LibraryCapabilityFilter>[] {
+  const visible = visibleEntries(entries)
   const present = ASSET_LIBRARY_CAPABILITY_SECTIONS
     .map((section) => ({
       value: section.capability as LibraryCapabilityFilter,
@@ -75,7 +111,8 @@ export function libraryCapabilityOptions(entries: ProjectedAssetLibraryEntry[]):
   return [{ value: 'all', label: 'All types', count: visible.length }, ...present]
 }
 
-// The picker only lists entries with a known capability; count the same set.
-function visibleWithCapability(entries: ProjectedAssetLibraryEntry[]): ProjectedAssetLibraryEntry[] {
-  return filterVisibleAssetLibraryEntries(entries).filter((entry) => entry.capability !== undefined)
+// The picker only lists entries with a known capability; count the same set,
+// plus the files an extension page opens.
+function visibleEntries(entries: LibraryEntry[]): LibraryEntry[] {
+  return [...filterVisibleAssetLibraryEntries(entries).filter((entry) => entry.capability !== undefined), ...untypedEntries(entries)]
 }

@@ -25,12 +25,15 @@ export const HOST_SCRIPT_PATH = '/__modly/host.js'
 const PAGE_EXTENSION_ID_PATTERN = /^[a-z][a-z0-9-]{0,62}$/
 /** SVG path data only: it ends up in the `d` attribute of the sidebar icon. */
 const ICON_PATTERN = /^[MmLlHhVvCcSsQqTtAaZz0-9\s,.eE+-]{1,2000}$/
+/** A file type a page opens: `glb`, without the dot. */
+const OPENS_PATTERN = /^[a-z0-9]{1,10}$/
 
 export interface PageManifest {
   id?: unknown
   type?: unknown
   entry?: unknown
   icon?: unknown
+  opens?: unknown
   nodes?: unknown
 }
 
@@ -53,6 +56,10 @@ export function validatePageManifest(manifest: PageManifest): string {
   }
   if (manifest.icon !== undefined && (typeof manifest.icon !== 'string' || !ICON_PATTERN.test(manifest.icon))) {
     throw new Error('manifest.json: "icon" must be the path data of a 24x24 stroked SVG icon')
+  }
+  if (manifest.opens !== undefined && !(Array.isArray(manifest.opens)
+    && manifest.opens.every((type) => typeof type === 'string' && OPENS_PATTERN.test(type)))) {
+    throw new Error('manifest.json: "opens" must list file extensions in lowercase, without the dot, like ["glb"]')
   }
   if (Array.isArray(manifest.nodes) && manifest.nodes.length > 0) {
     throw new Error('manifest.json: a page extension cannot declare nodes; ship them as a model or process extension')

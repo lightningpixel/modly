@@ -18,6 +18,7 @@ export interface InstallManifest {
   type?: ExtensionType
   entry?: string
   icon?: string
+  opens?: string[]
   generator_class?: string
   model_sources?: unknown
   params_schema?: unknown

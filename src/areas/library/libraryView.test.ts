@@ -9,6 +9,7 @@ import {
   libraryCapabilityOptions,
   libraryScopeOptions,
   selectLibraryEntries,
+  withOpeningPages,
   type LibraryQuery,
 } from './libraryView'
 
@@ -61,4 +62,24 @@ test('filter options count what each choice would show', () => {
   assert.deepEqual(libraryCapabilityOptions(ENTRIES).map((o) => [o.value, o.count]), [['all', 4], ['mesh', 3], ['rigged-mesh', 1]])
   assert.equal(capabilityLabel('rigged-mesh'), 'Rigged mesh')
   assert.equal(capabilityLabel(undefined), 'Asset')
+})
+
+test('a file without a type shows once a page opens it, outside the internal folders', () => {
+  const untyped = { state: 'unsupported', capability: undefined, openable: false } as const
+  const all = [
+    ...ENTRIES,
+    entry('dragon.vox', { ...untyped, createdAt: '2026-04-01T00:00:00.000Z' }),
+    entry('draft.vox', { ...untyped, workspacePath: 'Workflows/run/tmp/draft.vox' }),
+  ]
+  const voxel = { id: 'voxel', name: 'Voxel', opens: ['vox', 'glb'] }
+  assert.ok(!names(selectLibraryEntries(withOpeningPages(all, []), query({}))).includes('dragon.vox'))
+
+  const marked = withOpeningPages(all, [voxel])
+  assert.deepEqual(names(selectLibraryEntries(marked, query({ sort: 'date' }))), ['dragon.vox', 'apple.glb', 'rig.glb', 'zebra.glb', 'export.glb'])
+  assert.deepEqual(names(selectLibraryEntries(marked, query({ search: 'DRAG' }))), ['dragon.vox'])
+  assert.deepEqual(names(selectLibraryEntries(marked, query({ capability: 'rigged-mesh' }))), ['rig.glb'])
+  assert.equal(libraryScopeOptions(marked)[0].count, 5)
+  assert.deepEqual(marked.find((e) => e.displayName === 'dragon.vox')?.opensIn, { id: 'voxel', name: 'Voxel' })
+  // Generate stays the default for what it can open.
+  assert.equal(marked.find((e) => e.displayName === 'apple.glb')?.opensIn, undefined)
 })

@@ -39,6 +39,10 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
         ipcRenderer.on('window:maximizeChanged', (_event, isMaximized) => cb(isMaximized as boolean))
       },
       offMaximizeChange: () => ipcRenderer.removeAllListeners('window:maximizeChanged'),
+      onVisibleChange: (cb: (visible: boolean) => void) => {
+        ipcRenderer.on('window:visibleChanged', (_event, visible) => cb(visible as boolean))
+      },
+      offVisibleChange: () => ipcRenderer.removeAllListeners('window:visibleChanged'),
     },
 
     // Native OS notifications (Windows toast / macOS Notification Center / Linux)

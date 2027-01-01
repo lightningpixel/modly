@@ -54,6 +54,19 @@ function createWindow(): void {
   mainWindow.on('maximize',   () => mainWindow?.webContents.send('window:maximizeChanged', true))
   mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window:maximizeChanged', false))
 
+  // Extension pages pause while the window is out of sight. Without background
+  // throttling, document.visibilityState never says so. Restoring a maximized
+  // window may only report `maximize`, hence the state is read on each event.
+  const sendVisible = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send('window:visibleChanged', mainWindow.isVisible() && !mainWindow.isMinimized())
+  }
+  mainWindow.on('minimize', sendVisible)
+  mainWindow.on('restore', sendVisible)
+  mainWindow.on('maximize', sendVisible)
+  mainWindow.on('show', sendVisible)
+  mainWindow.on('hide', sendVisible)
+
   mainWindow.webContents.on('before-input-event', (event, input) => {
     const isMacQuitShortcut =
       process.platform === 'darwin' &&

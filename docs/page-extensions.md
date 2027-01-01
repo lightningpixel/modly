@@ -22,7 +22,8 @@ my-page/
   "author": "you",
   "type": "page",
   "entry": "ui/index.html",
-  "icon": "M4 5h16v14H4zM4 9h16"
+  "icon": "M4 5h16v14H4zM4 9h16",
+  "opens": ["glb"]
 }
 ```
 
@@ -32,6 +33,7 @@ my-page/
 | `name` | Also the sidebar label, on two short lines at most. |
 | `entry` | An `.html` file, `index.html` by default. Its folder is the root of the page: files outside it are never served. |
 | `icon` | Optional. The `d` attribute of one 24×24 stroked SVG path. |
+| `opens` | Optional. The file types the page opens, in lowercase and without the dot. See [Opening a file](#opening-a-file). |
 | `nodes` | Not allowed. Ship nodes as a separate `model` or `process` extension. |
 
 Install it like any extension: **Extensions › Link local folder** while you work on it, **Install from GitHub** for users. Modly runs no build and no `npm install` for a page, so commit the built files.
@@ -42,7 +44,7 @@ After an edit, use the **Sync** button in the extension's panel to reload the pa
 
 A page runs in an iframe with its own origin, `modly-ext://<id>/`. It has no access to Modly's interface, to `window.electron` or to the local API, and no network access. Everything it loads must ship in its folder, and inline scripts are blocked.
 
-Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Audio and video are not supported for now. Storage belongs to the extension and survives restarts. It also survives an uninstall, unless the user ticks **Also delete the page's data**.
+Modules, workers, WebAssembly, WebGL, `localStorage` and IndexedDB work as on any site. Web Audio works too; `<audio>` and `<video>` are blocked. Storage belongs to the extension and survives restarts. It also survives an uninstall, unless the user ticks **Also delete the page's data**.
 
 To reach Modly, load the host script, which Modly serves itself:
 
@@ -69,9 +71,34 @@ await modly.library.save({           // { path }
 
 `window.modly` is missing in a plain browser. Fall back to file inputs and downloads there, and you can develop the page without Modly.
 
+## Opening a file
+
+A page that lists file types in `opens` gets an **Open in …** button on those files, in the Library and in the Export menu of Generate's viewer. Modly then shows the page and hands it the file:
+
+```js
+modly.onOpen(({ name, path, bytes }) => {
+  // bytes: Uint8Array
+  // path: Library path, or null when the file is not in the Library
+})
+```
+
+- Modly holds the file until the page calls `onOpen`, so a page that is still loading misses nothing. Call it once the page can handle a file.
+- The page may already have work open. Ask before replacing it.
+- The Library hides files it has no type for, like `.vox`. Once a page opens them, it lists them, and a double-click opens them in that page.
+
 ## Lifecycle
 
 - The page loads the first time it is opened, then stays loaded. When another page shows, it keeps its state and `requestAnimationFrame` stops.
+- The rest does not stop by itself: workers and sound go on, and timers only slow down. When Modly is minimized, nothing stops. Pause simulations and sound yourself:
+
+```js
+modly.visible                                  // true while the page is on screen
+modly.onVisibilityChange((visible) => {        // also called when Modly is minimized
+  if (visible) simulation.resume()
+  else simulation.pause()
+})
+```
+
 - To warn about unsaved changes when Modly closes, use `beforeunload`:
 
 ```js

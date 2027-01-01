@@ -19,6 +19,8 @@ import { requestLibraryThumbnails } from '@shared/thumbnails/assetThumbnailServi
 import { buildOrcaSlicerDeepLink, canOpenInOrcaSlicer } from './orcaSlicerLink'
 import type { ProjectedAssetLibraryEntry } from './assetLibraryProjection'
 import { useNavStore } from '@shared/stores/navStore'
+import { useExtensionsStore, type PageExtension } from '@shared/stores/extensionsStore'
+import { pagesOpening } from '@shared/pages/pageRegistry'
 import {
   ASSET_LIBRARY_SORT_OPTIONS,
   describeAssetLibraryOpenability,
@@ -64,11 +66,15 @@ function ExportDropdown({
   onClose,
   onOpenInSlicer,
   canOpenInSlicer,
+  pages,
+  onOpenInPage,
 }: {
   onExport: (f: 'glb' | 'obj' | 'stl' | 'ply') => void
   onClose: () => void
   onOpenInSlicer: () => void
   canOpenInSlicer: boolean
+  pages: PageExtension[]
+  onOpenInPage: (extensionId: string) => void
 }) {
   return (
     <div className="absolute top-full left-0 mt-1 z-50 bg-zinc-900 border border-zinc-700/60 rounded-xl p-1 flex flex-col gap-0.5 min-w-[150px] shadow-xl">
@@ -85,23 +91,31 @@ function ExportDropdown({
           {hint && <span className="text-[10px] leading-snug text-zinc-600 max-w-[180px]">{hint}</span>}
         </button>
       ))}
+      {(canOpenInSlicer || pages.length > 0) && <div className="my-1 h-px bg-zinc-700/60" />}
       {canOpenInSlicer && (
-        <>
-          <div className="my-1 h-px bg-zinc-700/60" />
-          <button
-            onClick={() => { onOpenInSlicer(); onClose() }}
-            title="Convert to STL and open in OrcaSlicer"
-            className="px-3 py-2 text-left hover:bg-zinc-800 rounded-lg transition-colors flex items-center gap-2.5"
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="text-zinc-400 shrink-0">
-              <path d="M15 3h6v6" />
-              <path d="M10 14 21 3" />
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-            </svg>
-            <span className="text-xs text-zinc-200 whitespace-nowrap">Open in OrcaSlicer</span>
-          </button>
-        </>
+        <button
+          onClick={() => { onOpenInSlicer(); onClose() }}
+          title="Convert to STL and open in OrcaSlicer"
+          className="px-3 py-2 text-left hover:bg-zinc-800 rounded-lg transition-colors flex items-center gap-2.5"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="text-zinc-400 shrink-0">
+            <path d="M15 3h6v6" />
+            <path d="M10 14 21 3" />
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          </svg>
+          <span className="text-xs text-zinc-200 whitespace-nowrap">Open in OrcaSlicer</span>
+        </button>
       )}
+      {pages.map((page) => (
+        <button
+          key={page.id}
+          onClick={() => { onOpenInPage(page.id); onClose() }}
+          title={`Open in ${page.name}`}
+          className="max-w-[220px] truncate px-3 py-2 text-left text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors"
+        >
+          Open in {page.name}
+        </button>
+      ))}
     </div>
   )
 }
@@ -728,6 +742,8 @@ export default function GeneratePage(): JSX.Element {
   const { optimizeMesh, smoothMesh, importMesh } = useApi()
   const assetLibraryService = useMemo(() => getDefaultAssetLibraryService(), [])
   const navigate = useNavStore((s) => s.navigate)
+  const openInPage = useNavStore((s) => s.openInPage)
+  const pageExtensions = useExtensionsStore((s) => s.pageExtensions)
 
   const sculpting = useSculptStore((s) => s.active)
 
@@ -872,6 +888,24 @@ export default function GeneratePage(): JSX.Element {
       }
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Could not open OrcaSlicer.')
+    }
+  }
+
+  async function handleOpenInPage(extensionId: string) {
+    const outputUrl = await committedMeshUrl()
+    if (!outputUrl) return
+    try {
+      const response = await fetch(`${apiUrl}${outputUrl}`)
+      if (!response.ok) throw new Error(`The mesh could not be read (${response.status}).`)
+      const path = meshPathFromUrl(outputUrl)
+      openInPage(extensionId, {
+        name: path.split(/[\\/]/).pop() ?? path,
+        // Only Library paths mean something to a page; never show it where an import is on disk.
+        path: /^(Workflows|Exports)\//.test(path) ? path : null,
+        bytes: new Uint8Array(await response.arrayBuffer()),
+      })
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'The mesh could not be read.')
     }
   }
 
@@ -1172,6 +1206,8 @@ export default function GeneratePage(): JSX.Element {
                     onClose={() => setOpenPanel(null)}
                     onOpenInSlicer={() => { void handleOpenInOrcaSlicer() }}
                     canOpenInSlicer={showOpenInSlicer}
+                    pages={pagesOpening(pageExtensions, meshPathFromUrl(currentJob?.outputUrl ?? ''))}
+                    onOpenInPage={(extensionId) => { void handleOpenInPage(extensionId) }}
                   />
                 )}
               </div>

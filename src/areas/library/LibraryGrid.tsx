@@ -5,7 +5,7 @@ import { useAssetThumbnailUrl } from '@shared/thumbnails/assetThumbnailStore'
 import type { ProjectedAssetLibraryEntry } from '@areas/generate/assetLibraryProjection'
 import { describeAssetLibraryOpenability, isAssetLibraryEntryOpenable } from '@areas/generate/assetLibraryUi'
 import { computeGridLayout, moveGridIndex, scrollTopToReveal, visibleRowRange, type GridLayout } from './gridWindow'
-import { capabilityLabel, type LibraryViewMode } from './libraryView'
+import { capabilityLabel, type LibraryEntry, type LibraryViewMode } from './libraryView'
 
 // Side padding of the scroll area (matches the page's px-7).
 const PADDING_X = 28
@@ -99,7 +99,7 @@ function Spinner(): JSX.Element {
 }
 
 interface TileProps {
-  entry: ProjectedAssetLibraryEntry
+  entry: LibraryEntry
   selected: boolean
   opening: boolean
   tabStop: boolean
@@ -117,7 +117,7 @@ function tileA11y({ entry, selected, tabStop, onSelect, onOpen, onKeyDown }: Til
     'aria-disabled': !openable,
     'aria-label': entry.displayName,
     tabIndex: tabStop ? 0 : -1,
-    title: openable ? `${entry.workspacePath}\nDouble-click to open in Generate` : `${entry.workspacePath}\n${describeAssetLibraryOpenability(entry)}`,
+    title: openable ? `${entry.workspacePath}\nDouble-click to open in ${entry.opensIn?.name ?? 'Generate'}` : `${entry.workspacePath}\n${describeAssetLibraryOpenability(entry)}`,
     onClick: onSelect,
     onDoubleClick: onOpen,
     onKeyDown,
@@ -126,7 +126,7 @@ function tileA11y({ entry, selected, tabStop, onSelect, onOpen, onKeyDown }: Til
 
 function GridTile(props: TileProps): JSX.Element {
   const { entry, selected, opening, style } = props
-  const openable = isAssetLibraryEntryOpenable(entry)
+  const openable = Boolean(entry.opensIn) || isAssetLibraryEntryOpenable(entry)
   const date = formatEntryDate(entry)
   return (
     <div {...tileA11y(props, openable)} style={style} className="group absolute left-0 top-0 flex cursor-default select-none flex-col outline-none">
@@ -155,7 +155,7 @@ function GridTile(props: TileProps): JSX.Element {
 
 function ListRow(props: TileProps): JSX.Element {
   const { entry, selected, opening, style } = props
-  const openable = isAssetLibraryEntryOpenable(entry)
+  const openable = Boolean(entry.opensIn) || isAssetLibraryEntryOpenable(entry)
   const date = formatEntryDate(entry)
   return (
     <div
@@ -204,12 +204,12 @@ function layoutFor(view: LibraryViewMode, width: number, itemCount: number): Gri
 }
 
 export interface LibraryGridProps {
-  entries: ProjectedAssetLibraryEntry[]
+  entries: LibraryEntry[]
   view: LibraryViewMode
   selectedId: string | null
   openingId: string | null
   onSelect: (entryId: string) => void
-  onOpen: (entry: ProjectedAssetLibraryEntry) => void
+  onOpen: (entry: LibraryEntry) => void
   /** Scrolls this entry into view once (e.g. opened from another page); bump `revealKey` to repeat. */
   revealId?: string | null
   revealKey?: number

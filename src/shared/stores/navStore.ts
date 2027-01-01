@@ -9,13 +9,27 @@ export type { Page }
 /** What a page is opened on, e.g. `{ extension: 'hunyuan' }` for the Extensions page. */
 export type PageParams = Readonly<Record<string, string>>
 
+/** A file the user opens in an extension page. */
+export interface PageFile {
+  name: string
+  /** Library path; null for a file outside the Library (an import, a generation). */
+  path: string | null
+  bytes: Uint8Array
+}
+
 interface NavState {
   currentPage: Page
   /** Target of the last navigate() call; the page reads it, then clears it. */
   params: PageParams | null
   /** Extension pages opened since launch: they stay mounted once left. */
   openedExtensionPages: readonly Page[]
+  /** By extension id: files waiting for their page to load and listen. */
+  pageFiles: Readonly<Record<string, PageFile>>
   navigate: (page: Page, params?: PageParams) => void
+  /** Shows an extension page and hands it a file; a newer file replaces one still waiting. */
+  openInPage: (extensionId: string, file: PageFile) => void
+  /** Removes and returns the file waiting for a page. */
+  takePageFile: (extensionId: string) => PageFile | null
   /** Opens the Extensions page on one extension. */
   openExtension: (extensionId: string) => void
   clearParams: () => void
@@ -25,6 +39,7 @@ export const useNavStore = create<NavState>((set, get) => ({
   currentPage: readStartPage(),
   params: null,
   openedExtensionPages: [],
+  pageFiles: {},
   navigate: (page, params) => set((state) => ({
     currentPage: page,
     params: params ?? null,
@@ -32,6 +47,16 @@ export const useNavStore = create<NavState>((set, get) => ({
       ? [...state.openedExtensionPages, page]
       : state.openedExtensionPages,
   })),
+  openInPage: (extensionId, file) => {
+    set((state) => ({ pageFiles: { ...state.pageFiles, [extensionId]: file } }))
+    get().navigate(extensionPage(extensionId))
+  },
+  takePageFile: (extensionId) => {
+    const { [extensionId]: file, ...pageFiles } = get().pageFiles
+    if (!file) return null
+    set({ pageFiles })
+    return file
+  },
   openExtension: (extensionId) => get().navigate('models', { extension: extensionId }),
   clearParams: () => set({ params: null }),
 }))
@@ -41,7 +66,10 @@ export const useNavStore = create<NavState>((set, get) => ({
 useExtensionsStore.subscribe((state, previous) => {
   if (state.pageExtensions === previous.pageExtensions) return
   const available = new Set<Page>(state.pageExtensions.filter((ext) => !ext.corrupted).map((ext) => extensionPage(ext.id)))
-  const { currentPage, openedExtensionPages, navigate } = useNavStore.getState()
+  const { currentPage, openedExtensionPages, pageFiles, navigate } = useNavStore.getState()
+  const waiting = Object.entries(pageFiles)
+  const kept = waiting.filter(([id]) => available.has(extensionPage(id)))
+  if (kept.length !== waiting.length) useNavStore.setState({ pageFiles: Object.fromEntries(kept) })
   const opened = openedExtensionPages.filter((page) => available.has(page))
   if (opened.length !== openedExtensionPages.length) useNavStore.setState({ openedExtensionPages: opened })
   if (isExtensionPage(currentPage) && !available.has(currentPage)) navigate('models')

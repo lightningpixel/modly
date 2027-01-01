@@ -139,6 +139,12 @@ export function isExtensionPage(page: Page): page is ExtensionPage {
   return page.startsWith('ext:')
 }
 
+/** The installed pages that declare they open this type of file. */
+export function pagesOpening<T extends { opens?: string[]; corrupted?: boolean }>(pages: readonly T[], fileName: string): T[] {
+  const type = /\.([^.\\/]+)$/.exec(fileName)?.[1].toLowerCase()
+  return type ? pages.filter((page) => !page.corrupted && page.opens?.includes(type)) : []
+}
+
 /** What the sidebar shows of a page. */
 export type SidebarPage = Pick<PageDefinition, 'id' | 'label' | 'group' | 'icon'>
 

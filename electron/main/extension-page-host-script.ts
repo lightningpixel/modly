@@ -9,6 +9,24 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
   const pending = new Map()
   let port = null
   let lastId = 0
+  let visible = true
+  const visibilityListeners = []
+  const openListeners = []
+
+  // One failing listener must not silence the others.
+  function emit(listeners, value) {
+    for (const listener of listeners) {
+      try { listener(value) } catch (error) { reportError(error) }
+    }
+  }
+
+  function onEvent(data) {
+    if (data.event === 'visibility' && data.visible !== visible) {
+      visible = data.visible
+      emit(visibilityListeners, visible)
+    }
+    if (data.event === 'open') emit(openListeners, data.file)
+  }
 
   const ready = new Promise((resolve) => {
     window.addEventListener('message', function onConnect(event) {
@@ -16,6 +34,7 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
       window.removeEventListener('message', onConnect)
       port = event.ports[0]
       port.onmessage = ({ data }) => {
+        if (data.event) { onEvent(data); return }
         const call = pending.get(data.id)
         if (!call) return
         pending.delete(data.id)
@@ -43,8 +62,20 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
     throw new TypeError('modly.library.save: bytes must be a Blob, a buffer or a string')
   }
 
+  function addListener(listeners, listener, name) {
+    if (typeof listener !== 'function') throw new TypeError('modly.' + name + ' needs a function')
+    listeners.push(listener)
+  }
+
   window.modly = Object.freeze({
     ready,
+    get visible() { return visible },
+    onVisibilityChange: (listener) => addListener(visibilityListeners, listener, 'onVisibilityChange'),
+    // Modly holds the file to open until the page says it listens.
+    onOpen: (listener) => {
+      addListener(openListeners, listener, 'onOpen')
+      if (openListeners.length === 1) ready.then(() => port.postMessage({ event: 'accepts-open' }))
+    },
     library: Object.freeze({
       list: () => call('library.list'),
       read: (path) => call('library.read', { path }),

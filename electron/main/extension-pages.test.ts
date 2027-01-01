@@ -40,6 +40,10 @@ test('a page manifest needs a URL-safe id, an .html entry, path-only icon data a
     assert.throws(() => validatePageManifest({ ...MANIFEST, entry }), /entry/, entry)
   }
   assert.throws(() => validatePageManifest({ ...MANIFEST, icon: '"/><script>' }), /icon/)
+  assert.equal(validatePageManifest({ ...MANIFEST, opens: ['glb', 'vox'] }), 'ui/index.html')
+  for (const opens of ['glb', ['.glb'], ['GLB'], [''], [1], {}]) {
+    assert.throws(() => validatePageManifest({ ...MANIFEST, opens }), /"opens"/, JSON.stringify(opens))
+  }
   assert.throws(() => validatePageManifest({ ...MANIFEST, nodes: [{ id: 'x' }] }), /cannot declare nodes/)
 })
 

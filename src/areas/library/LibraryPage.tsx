@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '@shared/stores/appStore'
 import { useNavStore } from '@shared/stores/navStore'
+import { useExtensionsStore } from '@shared/stores/extensionsStore'
+import { pagesOpening } from '@shared/pages/pageRegistry'
 import { requestLibraryThumbnails } from '@shared/thumbnails/assetThumbnailService'
-import type { ProjectedAssetLibraryEntry } from '@areas/generate/assetLibraryProjection'
+import { projectAssetLibraryEntry, type ProjectedAssetLibraryEntry } from '@areas/generate/assetLibraryProjection'
 import { getDefaultAssetLibraryService } from '@areas/generate/assetLibraryService'
 import {
   ASSET_LIBRARY_SORT_OPTIONS,
@@ -17,7 +19,9 @@ import {
   libraryCapabilityOptions,
   libraryScopeOptions,
   selectLibraryEntries,
+  withOpeningPages,
   type LibraryCapabilityFilter,
+  type LibraryEntry,
   type LibraryQuery,
   type LibraryViewMode,
 } from './libraryView'
@@ -79,12 +83,16 @@ export default function LibraryPage(): JSX.Element {
   const setCurrentJob = useAppStore((s) => s.setCurrentJob)
   const pushMeshUrl = useAppStore((s) => s.pushMeshUrl)
   const navigate = useNavStore((s) => s.navigate)
+  const openInPage = useNavStore((s) => s.openInPage)
+  const pageExtensions = useExtensionsStore((s) => s.pageExtensions)
   const showToast = useAppStore((s) => s.showToast)
   // Another page (Queue: "Show in Library") opened the Library on one asset.
   const pathToSelect = useNavStore((s) => s.params?.selected ?? null)
   const clearParams = useNavStore((s) => s.clearParams)
 
-  const [entries, setEntries] = useState<ProjectedAssetLibraryEntry[]>([])
+  const [listed, setListed] = useState<ProjectedAssetLibraryEntry[]>([])
+  const entries = useMemo(() => withOpeningPages(listed, pageExtensions), [listed, pageExtensions])
+  const pagesOpenFiles = pageExtensions.some((page) => page.opens?.length)
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState<string | null>(null)
   const [query, setQuery] = useState<LibraryQuery>(DEFAULT_LIBRARY_QUERY)
@@ -105,7 +113,10 @@ export default function LibraryPage(): JSX.Element {
         setListError(result.error.message)
         return
       }
-      setEntries(result.entries)
+      // Files without a type of their own, which only a page may open.
+      const all = pagesOpenFiles ? await window.electron.extensions.listPageAssets() : null
+      const untyped = all?.success ? all.entries.filter((entry) => entry.state === 'unsupported').map(projectAssetLibraryEntry) : []
+      setListed([...result.entries, ...untyped])
       // Renders missing thumbnails in the background; tiles repaint as each one lands.
       void requestLibraryThumbnails(result.entries)
     } catch (err) {
@@ -113,7 +124,7 @@ export default function LibraryPage(): JSX.Element {
     } finally {
       setLoading(false)
     }
-  }, [service])
+  }, [service, pagesOpenFiles])
 
   useEffect(() => { void load() }, [load])
 
@@ -170,10 +181,14 @@ export default function LibraryPage(): JSX.Element {
     setOpenError(null)
   }
 
-  async function openEntry(entry: ProjectedAssetLibraryEntry) {
+  async function openEntry(entry: LibraryEntry) {
     if (openingId) return
     setSelectedId(entry.id)
     setOpenError(null)
+    if (entry.opensIn) {
+      await openEntryInPage(entry, entry.opensIn.id)
+      return
+    }
     if (!isAssetLibraryEntryOpenable(entry)) {
       setOpenError(describeAssetLibraryOpenability(entry))
       return
@@ -194,6 +209,26 @@ export default function LibraryPage(): JSX.Element {
       setOpeningId(null)
     }
   }
+
+  async function openEntryInPage(entry: ProjectedAssetLibraryEntry, extensionId: string) {
+    if (openingId) return
+    setOpenError(null)
+    setOpeningId(entry.id)
+    try {
+      const result = await window.electron.extensions.readPageAsset(entry.workspacePath)
+      if (!result.success) {
+        setOpenError(result.error)
+        return
+      }
+      openInPage(extensionId, { name: entry.displayName, path: entry.workspacePath, bytes: result.bytes })
+    } catch (err) {
+      setOpenError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setOpeningId(null)
+    }
+  }
+
+  const openingPages = selected ? pagesOpening(pageExtensions, selected.workspacePath) : []
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -344,16 +379,28 @@ export default function LibraryPage(): JSX.Element {
                 <span className="ml-2 text-zinc-500">{selected.workspacePath}</span>
               </p>
               <p role={openError ? 'alert' : undefined} className={`truncate text-[11px] ${openError ? 'text-amber-300' : 'text-zinc-500'}`}>
-                {openError ?? describeAssetLibraryOpenability(selected)}
+                {openError ?? (selected.opensIn ? `Ready to open in ${selected.opensIn.name}.` : describeAssetLibraryOpenability(selected))}
               </p>
             </div>
+            {openingPages.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                title={`Open in ${page.name}`}
+                onClick={() => { void openEntryInPage(selected, page.id) }}
+                disabled={openingId !== null}
+                className="max-w-[180px] shrink-0 truncate rounded-lg border border-zinc-700/60 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Open in {page.name}
+              </button>
+            ))}
             <button
               type="button"
               onClick={() => { void openEntry(selected) }}
               disabled={!isAssetLibraryEntryOpenable(selected) || openingId !== null}
               className="shrink-0 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-violet-500 disabled:bg-zinc-800 disabled:text-zinc-500"
             >
-              {openingId === selected.id ? 'Opening…' : 'Open in Generate'}
+              {openingId === selected.id && !selected.opensIn ? 'Opening…' : 'Open in Generate'}
             </button>
           </>
         ) : (

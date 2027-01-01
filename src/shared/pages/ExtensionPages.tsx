@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
 import type { PageExtension } from '@shared/types/electron.d'
@@ -11,23 +11,44 @@ const HOST: PageBridgeHost = {
   save: (request) => window.electron.extensions.savePageAsset(request),
 }
 
-function ExtensionPageFrame({ ext, active }: { ext: PageExtension; active: boolean }): JSX.Element {
+/** False while the window is minimized or hidden. */
+function useWindowVisible(): boolean {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    window.electron.window.onVisibleChange(setVisible)
+    return () => window.electron.window.offVisibleChange()
+  }, [])
+  return visible
+}
+
+function ExtensionPageFrame({ ext, active, windowVisible }: {
+  ext: PageExtension
+  active: boolean
+  windowVisible: boolean
+}): JSX.Element {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const visible = active && windowVisible
+  const visibleRef = useRef(visible)
+  const portRef = useRef<MessagePort | null>(null)
+  // Set once the loaded page listens for files to open.
+  const [acceptsOpen, setAcceptsOpen] = useState(false)
+  const file = useNavStore((s) => s.pageFiles[ext.id])
 
   useEffect(() => {
     const origin = `modly-ext://${ext.id}`
-    let port: MessagePort | null = null
 
     // The page's host script says hello each time it loads, and gets a private
     // port in return: later messages need no origin check.
     function onMessage(event: MessageEvent): void {
       const page = frameRef.current?.contentWindow
       if (!page || event.source !== page || event.origin !== origin || event.data?.type !== 'modly:hello') return
-      port?.close()
+      portRef.current?.close()
+      setAcceptsOpen(false)
       const channel = new MessageChannel()
       const own = channel.port1
-      port = own
+      portRef.current = own
       own.onmessage = async ({ data }) => {
+        if (data?.event === 'accepts-open') { setAcceptsOpen(true); return }
         const reply = await answerPageCall(ext.id, data, HOST)
         if (!reply) return
         const bytes = 'result' in reply && reply.result instanceof Uint8Array ? [reply.result.buffer] : []
@@ -38,14 +59,27 @@ function ExtensionPageFrame({ ext, active }: { ext: PageExtension; active: boole
         origin,
         [channel.port2],
       )
+      own.postMessage({ event: 'visibility', visible: visibleRef.current })
     }
 
     window.addEventListener('message', onMessage)
     return () => {
       window.removeEventListener('message', onMessage)
-      port?.close()
+      portRef.current?.close()
+      portRef.current = null
     }
   }, [ext.id])
+
+  useEffect(() => {
+    visibleRef.current = visible
+    portRef.current?.postMessage({ event: 'visibility', visible })
+  }, [visible])
+
+  useEffect(() => {
+    if (!acceptsOpen || !file || !portRef.current) return
+    useNavStore.getState().takePageFile(ext.id)
+    portRef.current.postMessage({ event: 'open', file }, [file.bytes.buffer])
+  }, [acceptsOpen, file, ext.id])
 
   return (
     <iframe
@@ -69,6 +103,7 @@ export default function ExtensionPages(): JSX.Element {
   const opened      = useNavStore((s) => s.openedExtensionPages)
   const extensions  = useExtensionsStore((s) => s.pageExtensions)
   const revisions   = useExtensionsStore((s) => s.pageRevisions)
+  const windowVisible = useWindowVisible()
 
   return (
     <>
@@ -79,6 +114,7 @@ export default function ExtensionPages(): JSX.Element {
             key={`${ext.id}:${revisions[ext.id] ?? 0}`}
             ext={ext}
             active={currentPage === extensionPage(ext.id)}
+            windowVisible={windowVisible}
           />
         ))}
     </>
