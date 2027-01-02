@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatStepLabel,
   inputImagePath,
+  isCancellable,
   modelNameResolver,
   runDisplayName,
   runElapsedSeconds,
@@ -144,4 +145,14 @@ test('open targets: finished workspace meshes only', () => {
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/voice.wav' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Scenes/s/scene.json' }).openable, false)
   assert.equal(runOpenTarget({ status: 'done', outputPath: 'Workflows/a.obj' }).openable, false)
+})
+
+test('a run started by an extension page says so, and can be cancelled', () => {
+  const run = record('p', { kind: 'generation', status: 'pending', model_id: 'trellis2/generate', requested_by: 'voxel-editor' })
+  const resolve = modelNameResolver([{ id: 'trellis2', name: 'Trellis 2' }, { id: 'voxel-editor', name: 'Voxel', nodes: [] }])
+  assert.equal(runDisplayName(run, resolve), 'Trellis 2 · from Voxel')
+  assert.equal(runDisplayName(run), 'Generate · from Voxel editor')
+  assert.equal(isCancellable({ kind: 'generation', status: 'pending' }), true)
+  assert.equal(isCancellable({ kind: 'generation', status: 'done' }), false)
+  assert.equal(isCancellable({ kind: 'workflow', status: 'running' }), false)
 })

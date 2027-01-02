@@ -8,6 +8,7 @@ import type {
   AssetThumbnailSaveResult,
   AssetThumbnailStatusResult,
 } from '../../src/shared/types/assetLibrary'
+import type { PageTask, PageTaskRequest, PageTaskResult } from '../../src/shared/types/pageTasks'
 import type { PageProjectRequest, PageProjectResult } from '../../src/shared/types/pageProjects'
 import type {
   Conversation as AgentConversation,
@@ -336,6 +337,12 @@ export function createElectronApi(ipcRenderer: IpcRendererLike, webFrame: WebFra
         ipcRenderer.invoke('extensions:savePageAsset', request) as Promise<{ success: true; workspacePath: string } | { success: false; error: string }>,
       pageProject: (extensionId: string, request: PageProjectRequest): Promise<PageProjectResult> =>
         ipcRenderer.invoke('extensions:pageProject', extensionId, request) as Promise<PageProjectResult>,
+      pageTask: (extensionId: string, request: PageTaskRequest): Promise<PageTaskResult> =>
+        ipcRenderer.invoke('extensions:pageTask', extensionId, request) as Promise<PageTaskResult>,
+      onPageTaskChanged: (cb: (changed: { extensionId: string; task: PageTask }) => void) => {
+        ipcRenderer.on('extensions:pageTaskChanged', (_event, changed) => cb(changed as { extensionId: string; task: PageTask }))
+      },
+      offPageTaskChanged: () => ipcRenderer.removeAllListeners('extensions:pageTaskChanged'),
       onPageStopped: (cb: (stopped: { extensionId: string; reason: 'refused' | 'not-answered' | 'disk-full' }) => void) => {
         ipcRenderer.on('extensions:pageStopped', (_event, stopped) => cb(stopped as Parameters<typeof cb>[0]))
       },

@@ -12,5 +12,5 @@
       "@main/*": ["./electron/main/*"]
     }
   },
-  "include": ["electron.vite.config.*", "electron/**/*", "src/shared/types/pageProjects.ts"]
+  "include": ["electron.vite.config.*", "electron/**/*", "src/shared/types/pageProjects.ts", "src/shared/types/pageTasks.ts"]
 }

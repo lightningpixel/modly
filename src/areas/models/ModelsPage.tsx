@@ -778,7 +778,7 @@ export default function ModelsPage(): JSX.Element {
           onDeleteWeightVariant={handleDeleteWeightVariant}
           onUninstall={(extId) => openUninstallModal(extId)}
           onRepaired={() => reloadExtensions()}
-          onSynced={() => reloadExtensions()}
+          onSynced={() => selectedExt.type === 'page' ? loadExtensions() : reloadExtensions()}
           onClose={() => setSelectedId(null)}
           returnAction={setupOrigin && selectedExt.id === IMAGE_TO_3D_EXTENSION_ID ? { label: setupReturnLabel, onClick: returnToSetup } : undefined}
         />

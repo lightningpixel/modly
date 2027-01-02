@@ -65,11 +65,13 @@ def record_job_filed(
     params: dict,
     collection: str,
     parent_run_id: Optional[str] = None,
+    requested_by: Optional[str] = None,
 ) -> None:
     """File the persisted history record of a generation job (see services.run_history)."""
     run_history.begin(
         job_id, "generation", model_id=model_id, inputs=inputs,
         params={**params, "collection": collection}, parent_run_id=parent_run_id,
+        requested_by=requested_by,
     )
 
 

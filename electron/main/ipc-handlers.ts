@@ -103,6 +103,8 @@ import { registerAssetThumbnailIpcHandlers, removeThumbnails } from './asset-thu
 import { registerWorkspaceImageIpcHandlers } from './workspace-images'
 import { watchPageDiskUse } from './extension-page-disk-watch'
 import { handlePageProject, projectBytes } from './extension-page-projects'
+import { startPageTasks } from './extension-page-tasks-host'
+import type { PageTaskRequest } from '../../src/shared/types/pageTasks'
 import type { PageProjectRequest } from '../../src/shared/types/pageProjects'
 import { failure, listPageAssets, readPageAsset, savePageAsset, validatePageManifest, type PageAssetSaveRequest } from './extension-pages'
 import { setAutoUpdateCheck, updatesSupported } from './updater'
@@ -2005,6 +2007,7 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
         }
       }
       pageDisk.forget(extensionId)
+      await pageTasks.forget(extensionId)
       // Hot-reload Python so it stops using the deleted model extension
       try {
         await axios.post(`${apiBaseUrl()}/extensions/reload`, {}, { timeout: 10_000 })
@@ -2248,6 +2251,8 @@ export function setupIpcHandlers(pythonBridge: PythonBridge, getWindow: WindowGe
 
   // Library access for extension pages (see extension-pages.ts)
   const pageDisk = watchPageDiskUse(getWindow)
+  const pageTasks = startPageTasks(getWindow, pageDisk)
+  ipcMain.handle('extensions:pageTask', (_, extensionId: string, request: PageTaskRequest) => pageTasks.handle(extensionId, request))
   ipcMain.handle('extensions:listPageAssets', () =>
     listPageAssets(getSettings(app.getPath('userData')).workspaceDir))
   ipcMain.handle('extensions:readPageAsset', (_, workspacePath: unknown) =>

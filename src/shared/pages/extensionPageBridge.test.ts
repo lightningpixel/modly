@@ -14,6 +14,7 @@ const host: PageBridgeHost = {
   read: async (path) => (path === 'Exports/a.glb' ? { success: true, bytes: new Uint8Array([1, 2]) } : { success: false, error: 'gone' }),
   save: async (request) => { saves.push(request); return { success: true, workspacePath: `Exports/${request.extensionId}/${request.name}` } },
   project: async (extensionId, request) => (request.action === 'delete' ? { success: false, error: 'locked' } : { success: true, result: [extensionId, request] }),
+  task: async (extensionId, request) => ({ success: true, result: [extensionId, request] }),
 }
 const call = (method: string, params?: unknown) => answerPageCall('sketch-editor', { id: 7, method, params }, host)
 
@@ -44,6 +45,12 @@ test('a project call goes to the page’s own extension', async () => {
     id: 7, result: ['sketch-editor', { action: 'read', name: 'castle', path: 'a.json' }],
   })
   assert.deepEqual(await call('projects.delete', { name: 'castle' }), { id: 7, error: 'locked' })
+})
+
+test('a task call goes to the page’s own extension', async () => {
+  assert.deepEqual(await call('tasks.cancel', { id: 'job', extensionId: 'other', action: 'run' }), {
+    id: 7, result: ['sketch-editor', { action: 'cancel', id: 'job' }],
+  })
 })
 
 test('an unknown call is an error, and noise is ignored', async () => {

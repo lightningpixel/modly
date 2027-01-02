@@ -114,6 +114,7 @@ class RunHistoryStore:
         inputs: Optional[dict[str, Any]] = None,
         params: Optional[dict[str, Any]] = None,
         parent_run_id: Optional[str] = None,
+        requested_by: Optional[str] = None,
     ) -> None:
         """File a pending run (persisted, so a crash before it starts still shows)."""
         if not self.enabled:
@@ -121,6 +122,7 @@ class RunHistoryStore:
         record = RunRecord(
             id=run_id, kind=kind, status="pending", model_id=model_id, op_id=op_id,
             inputs=inputs or {}, params=params or {}, parent_run_id=parent_run_id,
+            requested_by=requested_by,
             created_at=time.time(),
         )
         self.save(record)

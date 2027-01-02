@@ -3,6 +3,7 @@ import { useAppStore } from '@shared/stores/appStore'
 import { useExtensionsStore } from '@shared/stores/extensionsStore'
 import { useNavStore } from '@shared/stores/navStore'
 import type { PageExtension } from '@shared/types/electron.d'
+import type { PageTask } from '@shared/types/pageTasks'
 import { answerPageCall, PAGE_API_VERSION, type PageBridgeHost } from './extensionPageBridge'
 import { extensionPage } from './pageRegistry'
 
@@ -11,6 +12,7 @@ const HOST: PageBridgeHost = {
   read: (path) => window.electron.extensions.readPageAsset(path),
   save: (request) => window.electron.extensions.savePageAsset(request),
   project: (extensionId, request) => window.electron.extensions.pageProject(extensionId, request),
+  task: (extensionId, request) => window.electron.extensions.pageTask(extensionId, request),
 }
 
 const STOPPED = {
@@ -28,6 +30,18 @@ function useStoppedPages(): void {
       useAppStore.getState().showToast(`${name} ${STOPPED[reason]}`, 10_000)
     })
     return () => window.electron.extensions.offPageStopped()
+  }, [])
+}
+
+type TaskListener = (task: PageTask) => void
+/** The loaded pages, by extension id. */
+const taskListeners = new Map<string, TaskListener>()
+
+/** Hands each task's news to the page that started it, if it is loaded. */
+function useTaskNews(): void {
+  useEffect(() => {
+    window.electron.extensions.onPageTaskChanged(({ extensionId, task }) => taskListeners.get(extensionId)?.(task))
+    return () => window.electron.extensions.offPageTaskChanged()
   }, [])
 }
 
@@ -91,6 +105,12 @@ function ExtensionPageFrame({ ext, active, windowVisible }: {
   }, [ext.id])
 
   useEffect(() => {
+    const tell: TaskListener = (task) => portRef.current?.postMessage({ event: 'task', task })
+    taskListeners.set(ext.id, tell)
+    return () => { if (taskListeners.get(ext.id) === tell) taskListeners.delete(ext.id) }
+  }, [ext.id])
+
+  useEffect(() => {
     visibleRef.current = visible
     portRef.current?.postMessage({ event: 'visibility', visible })
   }, [visible])
@@ -125,6 +145,7 @@ export default function ExtensionPages(): JSX.Element {
   const revisions   = useExtensionsStore((s) => s.pageRevisions)
   const windowVisible = useWindowVisible()
   useStoppedPages()
+  useTaskNews()
 
   return (
     <>

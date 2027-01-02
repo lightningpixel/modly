@@ -152,3 +152,12 @@ test('the cleanup page only erases on the order of the app', async () => {
   await onMessage({ source: parent, data: { type: 'modly:clear' } })
   assert.equal(erased, 1)
 })
+
+test('a page cannot take a name every object has, nor list bad model ids', () => {
+  const page = { id: 'sketch', entry: 'index.html' }
+  assert.throws(() => validatePageManifest({ ...page, id: 'constructor' }), /reserved/)
+  assert.equal(validatePageManifest({ ...page, uses: ['trellis2'] }), 'index.html')
+  for (const uses of ['trellis2', ['../up'], ['a,b'], [1], Array(11).fill('a')]) {
+    assert.throws(() => validatePageManifest({ ...page, uses }), /"uses"/)
+  }
+})

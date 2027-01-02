@@ -11,6 +11,7 @@ import type {
   AssetThumbnailSaveResult,
   AssetThumbnailStatusResult,
 } from './assetLibrary'
+import type { PageTask, PageTaskRequest, PageTaskResult } from './pageTasks'
 import type { PageProjectRequest, PageProjectResult } from './pageProjects'
 import type { Conversation, ConversationSummary } from '../utils/agentConversations'
 
@@ -419,6 +420,10 @@ declare global {
         readPageAsset: (workspacePath: string) => Promise<{ success: true; bytes: Uint8Array } | { success: false; error: string }>
         savePageAsset: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite?: boolean }) => Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
         pageProject: (extensionId: string, request: PageProjectRequest) => Promise<PageProjectResult>
+        pageTask: (extensionId: string, request: PageTaskRequest) => Promise<PageTaskResult>
+        /** A model run started by a page moved on. */
+        onPageTaskChanged: (cb: (changed: { extensionId: string; task: PageTask }) => void) => void
+        offPageTaskChanged: () => void
         /** Main wants a page closed: it uses too much disk space. */
         onPageStopped: (cb: (stopped: { extensionId: string; reason: 'refused' | 'not-answered' | 'disk-full' }) => void) => void
         offPageStopped: () => void

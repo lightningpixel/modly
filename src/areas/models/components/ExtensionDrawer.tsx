@@ -90,7 +90,8 @@ export function ExtensionDrawer({
     setSyncing(true)
     setSyncError(null)
     try {
-      const result = await window.electron.extensions.reload()
+      // A page has no Python, and reloading it would stop the running generations.
+      const result = isPage ? { success: true } : await window.electron.extensions.reload()
       if (!result.success) setSyncError(result.error ?? 'Sync failed')
       else {
         if (isPage) useExtensionsStore.getState().reloadPage(ext.id)

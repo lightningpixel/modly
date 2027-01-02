@@ -18,6 +18,8 @@ export interface AppSettings {
   autoUpdateCheck?: boolean
   /** Bytes an extension page may use, by extension id, once the user allowed more than the default. */
   pageDiskLimits?: Record<string, number>
+  /** The model extensions the user let an extension page run, by extension id. */
+  pageTaskModels?: Record<string, string[]>
 }
 
 function settingsPath(userData: string): string {

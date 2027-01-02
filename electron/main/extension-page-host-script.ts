@@ -12,6 +12,7 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
   let visible = true
   const visibilityListeners = []
   const openListeners = []
+  const tasks = new Map()
 
   // One failing listener must not silence the others.
   function emit(listeners, value) {
@@ -25,7 +26,47 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
       visible = data.visible
       emit(visibilityListeners, visible)
     }
+    if (data.event === 'task') {
+      taskOf(data.task)
+      tasks.get(data.task.id).update(data.task)
+    }
     if (data.event === 'open') emit(openListeners, data.file)
+  }
+
+  // One object per task, kept up to date by the news, which can come before the reply of tasks.run.
+  function taskOf(state) {
+    const known = tasks.get(state.id)
+    if (known) return known.task
+    const listeners = []
+    let current = state
+    let settle
+    const result = new Promise((resolve, reject) => { settle = { resolve, reject } })
+    // A page may follow the status instead of the result.
+    result.catch(() => {})
+    const task = Object.freeze({
+      id: state.id,
+      model: state.model,
+      get status() { return current.status },
+      get progress() { return current.progress },
+      get step() { return current.step },
+      result,
+      onProgress: (listener) => addListener(listeners, listener, 'tasks: onProgress'),
+      cancel: () => call('tasks.cancel', { id: state.id }),
+    })
+    const isOver = () => current.status !== 'pending' && current.status !== 'running'
+    function finish() {
+      if (current.status === 'done') settle.resolve({ path: current.path })
+      else if (isOver()) settle.reject(new Error(current.error || 'The task was cancelled'))
+    }
+    function update(next) {
+      if (isOver()) return
+      current = next
+      emit(listeners, { status: current.status, progress: current.progress, step: current.step })
+      finish()
+    }
+    tasks.set(state.id, { task, update })
+    finish()
+    return task
   }
 
   const ready = new Promise((resolve) => {
@@ -92,6 +133,12 @@ export const EXTENSION_PAGE_HOST_SCRIPT = /* js */ `(() => {
       }),
       write: async (name, path, bytes) => call('projects.write', { name, path, bytes: await toBytes(bytes) }),
       delete: (name) => call('projects.delete', { name }),
+    }),
+    tasks: Object.freeze({
+      available: () => call('tasks.available'),
+      list: async () => (await call('tasks.list')).map(taskOf),
+      run: async ({ model, image, prompt, params = {} }) =>
+        taskOf(await call('tasks.run', { model, image: image && await toBytes(image), prompt, params })),
     }),
   })
   window.parent.postMessage({ type: 'modly:hello' }, '*')

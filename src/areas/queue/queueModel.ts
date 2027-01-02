@@ -33,7 +33,7 @@ export interface QueueSections {
   history: QueueRow[]
 }
 
-/** Resolves a generation's model id to a display name. */
+/** Resolves the id of a model, or of the extension page that asked for it, to a display name. */
 export type ModelNameResolver = (modelId: string) => string | undefined
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set(['done', 'error', 'cancelled', 'interrupted'])
@@ -42,7 +42,7 @@ export function isFinishedStatus(status: RunStatus): boolean {
   return TERMINAL.has(status)
 }
 
-/** Model extensions → a resolver for `model_id` ("ext" or "ext/node"). */
+/** Extensions → a resolver for `model_id` ("ext" or "ext/node") and `requested_by`. */
 export function modelNameResolver(
   extensions: readonly { id: string, name: string, nodes?: readonly { id: string, name?: string }[] }[],
 ): ModelNameResolver {
@@ -65,7 +65,9 @@ export function runDisplayName(record: RunRecord, resolveModel?: ModelNameResolv
   if (record.kind === 'workflow') return record.workflow_name?.trim() || 'Untitled workflow'
   if (record.kind === 'mesh_op') return record.op_id ? prettyId(record.op_id) : 'Mesh operation'
   if (!record.model_id) return 'Generation'
-  return resolveModel?.(record.model_id) ?? prettyId(record.model_id)
+  const name = resolveModel?.(record.model_id) ?? prettyId(record.model_id)
+  if (!record.requested_by) return name
+  return `${name} · from ${resolveModel?.(record.requested_by) ?? prettyId(record.requested_by)}`
 }
 
 const ABSOLUTE_PATH = /^(?:[a-zA-Z]:[\\/]|[\\/])/
@@ -163,6 +165,11 @@ export function buildQueueSections(
   queued.sort((a, b) => a.createdAt - b.createdAt)
   history.sort(newestFirst)
   return { running, queued, history }
+}
+
+/** Whether the Queue can stop a run. A workflow is stopped from its own page. */
+export function isCancellable(row: Pick<QueueRow, 'kind' | 'status'>): boolean {
+  return row.kind === 'generation' && !isFinishedStatus(row.status)
 }
 
 /** Seconds a run has been going (running) or took (finished); null before it starts. */

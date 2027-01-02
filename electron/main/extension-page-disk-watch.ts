@@ -68,7 +68,7 @@ export function watchPageDiskUse(getWindow: () => BrowserWindow | null): PageDis
   async function pageName(id: string): Promise<string> {
     try {
       const manifest = JSON.parse(await readFile(join(getSettings(userData).extensionsDir, id, 'manifest.json'), 'utf-8')) as { name?: unknown }
-      return typeof manifest.name === 'string' ? manifest.name.slice(0, 60) : id
+      return typeof manifest.name === 'string' ? manifest.name.replace(/[\s\p{C}]+/gu, ' ').slice(0, 60) : id
     } catch {
       return id
     }

@@ -25,6 +25,8 @@ export const HOST_SCRIPT_PATH = '/__modly/host.js'
 const PAGE_EXTENSION_ID_PATTERN = /^[a-z][a-z0-9-]{0,62}$/
 /** SVG path data only: it ends up in the `d` attribute of the sidebar icon. */
 const ICON_PATTERN = /^[MmLlHhVvCcSsQqTtAaZz0-9\s,.eE+-]{1,2000}$/
+/** A model extension a page runs: the ids of extension-path-guard.ts. */
+const USES_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/
 /** A file type a page opens: `glb`, without the dot. */
 const OPENS_PATTERN = /^[a-z0-9]{1,10}$/
 
@@ -35,6 +37,7 @@ export interface PageManifest {
   icon?: unknown
   opens?: unknown
   keepAlive?: unknown
+  uses?: unknown
   nodes?: unknown
 }
 
@@ -45,6 +48,8 @@ export function assertPageExtensionId(id: unknown): string {
       + 'lowercase letters, digits and hyphens',
     )
   }
+  // Settings and stores are objects keyed by id: "constructor" would read what every object has.
+  if (id in {}) throw new Error(`manifest.json: page extension id "${id}" is reserved`)
   return id
 }
 
@@ -64,6 +69,10 @@ export function validatePageManifest(manifest: PageManifest): string {
   }
   if (manifest.keepAlive !== undefined && typeof manifest.keepAlive !== 'boolean') {
     throw new Error('manifest.json: "keepAlive" must be true or false')
+  }
+  if (manifest.uses !== undefined && !(Array.isArray(manifest.uses) && manifest.uses.length <= 10
+    && manifest.uses.every((id) => typeof id === 'string' && USES_PATTERN.test(id)))) {
+    throw new Error('manifest.json: "uses" must list the ids of 10 model extensions at most, like ["trellis2"]')
   }
   if (Array.isArray(manifest.nodes) && manifest.nodes.length > 0) {
     throw new Error('manifest.json: a page extension cannot declare nodes; ship them as a model or process extension')

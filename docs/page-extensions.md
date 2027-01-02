@@ -35,6 +35,7 @@ my-page/
 | `icon` | Optional. The `d` attribute of one 24×24 stroked SVG path. |
 | `opens` | Optional. The file types the page opens, in lowercase and without the dot. See [Opening a file](#opening-a-file). |
 | `keepAlive` | Optional, `true` by default. `false` unloads the page each time the user leaves it. See [Lifecycle](#lifecycle). |
+| `uses` | Optional. The ids of the model extensions the page runs, 10 at most. See [Running a model](#running-a-model). |
 | `nodes` | Not allowed. Ship nodes as a separate `model` or `process` extension. |
 
 Install it like any extension: **Extensions › Link local folder** while you work on it, **Install from GitHub** for users. Modly runs no build and no `npm install` for a page, so commit the built files.
@@ -97,6 +98,39 @@ await modly.projects.delete('Castle')             // to the system's trash
 - Projects are in `Projects/<extension id>/` of the workspace. The Library does not show them, and a page only sees its own. They stay when the extension is uninstalled.
 - A project holds 2000 files and 512 MB at most, in the formats of `library.save`. Paths use `/`, and names take letters, digits, spaces and `. _ - ( )`.
 
+## Running a model
+
+A page can run the models of the extensions it lists in `uses`, like `"uses": ["trellis2"]`. For now, only models that turn one image or one text into a mesh.
+
+```js
+await modly.tasks.available()
+// [{ id: 'trellis2/generate', name, input, ready, params: [{ id, label, type, default, min, max, options }] }]
+
+const task = await modly.tasks.run({
+  model: 'trellis2/generate',
+  image,                             // PNG, JPEG or WebP: Blob, ArrayBuffer or typed array
+  params: { ss_steps: 12 },          // optional: the others keep their default
+})
+task.onProgress(({ status, progress, step }) => { /* progress: 0 to 100 */ })
+const { path } = await task.result   // rejects if the task fails or is cancelled
+const glb = await modly.library.read(path)
+
+// a model whose input is 'text'
+await modly.tasks.run({ model: 'voxel-generator/text-to-voxel', prompt: 'a red house' })
+
+await task.cancel()
+await modly.tasks.list()             // the page's tasks since Modly started, finished ones included
+```
+
+- The first `run` asks the user. A yes is kept, until the page lists another model; a no holds until Modly restarts.
+- `available` leaves out the extensions that are not installed. `ready` is false while the weights are missing: `run` then fails, as a page cannot download them.
+- `params` takes the numbers and choices that `available` returns. Other text settings keep their default.
+- `input` is `'image'` or `'text'`: pass `image` or `prompt`, never both. A prompt is 2000 characters at most, and line breaks become spaces.
+- An image is 20 MB and 8192 pixels a side at most. A page can have 5 `run` calls waiting for their answer: await them.
+- Tasks run one at a time, and 10 can wait, all pages together. The user sees them in the Queue and can cancel them there.
+- The result goes to `Exports/<extension id>/`.
+- A task goes on when the page is closed: call `list` at startup to find it again. Uninstalling the extension cancels it. Installing, updating or removing any extension reloads Modly's engine, which stops the current run with an error.
+
 ## Disk space
 
 A page can use 5 GB: its browser storage, its projects and its files in `Exports/` count together. Past that, Modly asks the user, and each yes adds 5 GB.
@@ -147,4 +181,4 @@ addEventListener('beforeunload', (event) => { if (dirty) event.preventDefault() 
 
 ## Trust
 
-The isolation covers the page only. A `model` or `process` extension still runs Python or Node code with the user's rights.
+The isolation covers the page only. A `model` or `process` extension still runs Python or Node code with the user's rights. A page that runs a model can only send it an image or a prompt, numbers and choices: no other text, and no path setting. The model itself has network access, and can send on what it is given.

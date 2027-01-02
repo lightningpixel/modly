@@ -13,7 +13,7 @@ ensure_utf8_stdio()  # must run before any print/logging hits the pipe
 
 from services import api_guard
 
-from routers import generation, model, optimize, status, settings, extensions, export, workflow_runs, agent, llm, image
+from routers import generation, model, optimize, status, settings, extensions, export, workflow_runs, agent, llm, image, page_tasks
 
 
 @asynccontextmanager
@@ -56,6 +56,7 @@ app.include_router(status.router)
 app.include_router(settings.router)
 app.include_router(model.router,      prefix="/model")
 app.include_router(generation.router, prefix="/generate")
+app.include_router(page_tasks.router, prefix="/page-tasks")
 app.include_router(optimize.router,    prefix="/optimize")
 app.include_router(extensions.router, prefix="/extensions")
 app.include_router(export.router,          prefix="/export")

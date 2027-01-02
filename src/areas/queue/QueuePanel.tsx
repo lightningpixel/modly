@@ -13,6 +13,7 @@ import {
   buildQueueSections,
   formatDuration,
   formatStepLabel,
+  isCancellable,
   isFinishedStatus,
   modelNameResolver,
   rowFromRecord,
@@ -263,6 +264,30 @@ function OutputActions({ row }: { row: QueueRow }): JSX.Element | null {
   )
 }
 
+function CancelButton({ row, apiUrl }: { row: QueueRow, apiUrl: string }): JSX.Element {
+  const [asked, setAsked] = useState(false)
+  const cancel = async () => {
+    setAsked(true)
+    try {
+      await axios.post(`${apiUrl}/generate/cancel/${encodeURIComponent(row.id)}`)
+    } catch {
+      setAsked(false)
+      useAppStore.getState().showToast('Could not cancel this run.')
+    }
+  }
+  return (
+    <button
+      type="button"
+      disabled={asked}
+      aria-label={`Cancel ${row.name}`}
+      onClick={(event) => { event.stopPropagation(); void cancel() }}
+      className="rounded-md border border-zinc-700/60 px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:text-zinc-600"
+    >
+      {asked ? 'Cancelling…' : 'Cancel'}
+    </button>
+  )
+}
+
 function stepSummary(row: QueueRow): string {
   if (row.current) return formatStepLabel(row.current)
   if (row.status === 'pending') return 'Waiting to start'
@@ -364,6 +389,7 @@ function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: numbe
             <StatusPill status={row.status} paused={row.paused} />
           </div>
           {finished && <OutputActions row={row} />}
+          {isCancellable(row) && <CancelButton row={row} apiUrl={apiUrl} />}
         </div>
       </div>
 
@@ -415,11 +441,12 @@ export default function QueueButton(): JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const navigate = useNavStore((s) => s.navigate)
   const modelExtensions = useExtensionsStore((s) => s.modelExtensions)
+  const pageExtensions = useExtensionsStore((s) => s.pageExtensions)
   const live = useLiveWorkflowRun()
   const [open, setOpen] = useState(false)
   const { records, hasMore, loaded, error, loadingMore, loadMore } = useRunHistory(apiUrl, open)
 
-  const resolveModel = useMemo(() => modelNameResolver(modelExtensions), [modelExtensions])
+  const resolveModel = useMemo(() => modelNameResolver([...modelExtensions, ...pageExtensions]), [modelExtensions, pageExtensions])
   const sections = useMemo(() => buildQueueSections(live, records, resolveModel), [live, records, resolveModel])
   const now = useNow(open && sections.running.length > 0)
   const active = sections.running.length + sections.queued.length

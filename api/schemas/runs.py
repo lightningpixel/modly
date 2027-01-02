@@ -40,6 +40,7 @@ class RunRecord(BaseModel):
     # The run this one was launched by: a workflow run's model nodes each file their own
     # generation, linked back here so a history feed can fold them under the workflow.
     parent_run_id: Optional[str] = None
+    requested_by: Optional[str] = None   # the extension whose page started this run
     inputs: dict[str, Any] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
     steps: list[RunStep] = Field(default_factory=list)

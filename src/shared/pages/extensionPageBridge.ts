@@ -1,5 +1,6 @@
 import type { AssetLibraryListResult } from '../types/assetLibrary'
 import type { PageProjectRequest, PageProjectResult } from '../types/pageProjects'
+import type { PageTaskRequest, PageTaskResult } from '../types/pageTasks'
 
 // The app's side of `window.modly`: answers the calls an extension page makes.
 // The page is untrusted input, so each call is checked here, and again in main
@@ -23,6 +24,7 @@ export interface PageBridgeHost {
   save: (request: { extensionId: string; name: string; bytes: Uint8Array; overwrite: boolean }) =>
     Promise<{ success: true; workspacePath: string } | { success: false; error: string }>
   project: (extensionId: string, request: PageProjectRequest) => Promise<PageProjectResult>
+  task: (extensionId: string, request: PageTaskRequest) => Promise<PageTaskResult>
 }
 
 export type PageReply = { id: number } & ({ result: unknown } | { error: string })
@@ -40,10 +42,22 @@ function projectRequest(method: unknown, { name, path, bytes, files }: Record<st
   }
 }
 
+/** The task call behind a method name; null for any other method. */
+function taskRequest(method: unknown, { model, image, prompt, params, id }: Record<string, unknown>): PageTaskRequest | null {
+  switch (method) {
+    case 'tasks.available': return { action: 'available' }
+    case 'tasks.list':      return { action: 'list' }
+    case 'tasks.run':       return { action: 'run', model, image, prompt, params }
+    case 'tasks.cancel':    return { action: 'cancel', id }
+    default:                return null
+  }
+}
+
 async function run(extensionId: string, method: unknown, params: Record<string, unknown>, host: PageBridgeHost): Promise<unknown> {
   const project = projectRequest(method, params)
-  if (project) {
-    const done = await host.project(extensionId, project)
+  const task = taskRequest(method, params)
+  if (project || task) {
+    const done = project ? await host.project(extensionId, project) : await host.task(extensionId, task!)
     if (!done.success) throw new Error(done.error)
     return done.result
   }

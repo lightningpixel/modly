@@ -36,6 +36,8 @@ export interface RunRecord {
   duration_s?:    number | null
   /** The run that launched this one (a workflow's model step); null for top-level runs. */
   parent_run_id?: string | null
+  /** The extension whose page started this run; null when the user did. */
+  requested_by?:  string | null
 }
 
 export interface RunRecordPage {
